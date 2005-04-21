@@ -9,8 +9,6 @@
 #include "net.h"
 #include "list.hpp"
 
-// startcpp.s calls main by its plain name (from svn r195)
-extern "C" int main( void );
 
 const mac_addr_t broadcast_mac = { { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF } };
 
@@ -286,7 +284,7 @@ static void protocol_recieved_packet( net_protocol_recieved_packet_t* msg, threa
 
 
 
-int main( void )
+void entry( void )	// (declared extern "C" in os.h)
 {
 	u32 code;
 	set_ipc_name("NET");
