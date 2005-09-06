@@ -14,7 +14,7 @@ const mac_addr_t broadcast_mac = { { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF } };
 
 struct protocol_t
 {
-	thread_num owner;
+	pid_t owner;
 	unsigned short protocol;
 };
 
@@ -25,7 +25,7 @@ static bool operator==( const protocol_t& one, const unsigned short two )
 
 struct device_t
 {
-	thread_num owner;
+	pid_t owner;
 	mac_addr_t mac_addr;
 	char device_name[8];
 };
@@ -77,12 +77,12 @@ static device_summary* build_ds( int dcount )
 }
 
 // send the ds to one process (protocol)
-static void send_ds_to( thread_num to )
+static void send_ds_to( pid_t to )
 {
 	size_t dcount = device_count();
 	device_summary* ds = build_ds( dcount );
 	
-	send_ipc( to, CODE_net_device_summary, ds, ( sizeof( device_summary ) + dcount * sizeof( device_summary::Device )), NULL ,0 );
+	post_ipc( to, CODE_net_device_summary, ds, ( sizeof( device_summary ) + dcount * sizeof( device_summary::Device )), NULL ,0 );
 	
 	free( ds );
 }
@@ -97,7 +97,7 @@ static void send_ds_to_all( void )
 	_listNode<protocol_t>* Node = protocol_list.GetNodes();
 	while( Node )
 	{
-		send_ipc( Node->data.owner, CODE_net_device_summary, ds, ( sizeof( device_summary ) + dcount * sizeof( device_summary::Device )), NULL ,0 );
+		post_ipc( Node->data.owner, CODE_net_device_summary, ds, ( sizeof( device_summary ) + dcount * sizeof( device_summary::Device )), NULL ,0 );
 		Node = Node->next;
 	}
 	
@@ -112,46 +112,46 @@ static void send_ds_to_all( void )
 ///////////////////////////////////////////////////////////////
 
 // protocol wants to add itself to net
-static void protocol_register( net_protocol_register_t* msg, thread_num sender )
+static void protocol_register( net_protocol_register_t* msg, pid_t sender )
 {
 	// TODO: Auth the sender
 	
 	// check if proto is already owned
 	if( protocol_list.Find(msg->protocol) != NULL )
 	{
-		dprintf( "NET: 0x%x:0x%x attempted to register already registered protocol 0x%x \n", sender.pid, sender.tid, msg->protocol );
+		dprintf( "NET: 0x%x attempted to register already registered protocol 0x%x \n", sender, msg->protocol );
 		
 		// send response (fail)
 		net_reply_t reply = { 0 };
-		send_ipc( sender, CODE_net_protocol_register, &reply, sizeof( reply ), NULL, 0 );
+		post_ipc( sender, CODE_net_protocol_register, &reply, sizeof( reply ), NULL, 0 );
 		return;
 	}
-	dprintf( "NET: 0x%x:0x%x registered protocol 0x%x \n", sender.pid, sender.tid, msg->protocol );
+	dprintf( "NET: 0x%x registered protocol 0x%x \n", sender, msg->protocol );
 	
 	// set protocol owner to sender
-	protocol_t proto = { { sender.pid, sender.tid }, msg->protocol };
+	protocol_t proto = { sender, msg->protocol };
 	protocol_list.Add( proto );
 	
 	// send response (success=1)
 	net_reply_t reply = { 1 };
-	send_ipc( sender, CODE_net_protocol_register, &reply, sizeof( reply ), NULL, 0 );
+	post_ipc( sender, CODE_net_protocol_register, &reply, sizeof( reply ), NULL, 0 );
 	
 	// propagate devices to protocol
 	send_ds_to( sender );
 }
 
 // protocol wants to remove itself from net
-static void protocol_unregister( net_protocol_unregister_t* msg, thread_num sender )
+static void protocol_unregister( net_protocol_unregister_t* msg, pid_t sender )
 {
 	// check if proto is owned by sender
 	protocol_t* proto = protocol_list.Find( msg->protocol );
-	if( !proto || proto->owner.pid != sender.pid )
+	if( !proto || proto->owner != sender )
 	{
-		dprintf( "NET: 0x%x:0x%x does not own protocol 0x%x but attempted to unregister it \n", sender.pid, sender.tid, msg->protocol );
+		dprintf( "NET: 0x%x does not own protocol 0x%x but attempted to unregister it \n", sender, msg->protocol );
 		
 		// send response (fail)
 		net_reply_t reply = { 0 };
-		send_ipc( sender, CODE_net_protocol_unregister, &reply, sizeof( reply ), NULL, 0 );
+		post_ipc( sender, CODE_net_protocol_unregister, &reply, sizeof( reply ), NULL, 0 );
 		return;
 	}
 	
@@ -160,25 +160,25 @@ static void protocol_unregister( net_protocol_unregister_t* msg, thread_num send
 	
 	// send response (success=1)
 	net_reply_t reply = { 1 };
-	send_ipc( sender, CODE_net_protocol_unregister, &reply, sizeof( reply ), NULL, 0 );
+	post_ipc( sender, CODE_net_protocol_unregister, &reply, sizeof( reply ), NULL, 0 );
 }
 
 // device wants to add itself to net
-static void device_register( net_device_register_t* msg, thread_num sender )
+static void device_register( net_device_register_t* msg, pid_t sender )
 {
 	// TODO: Auth the sender
 	
 	// check if mac address is already known
 	if( device_list.Find( msg->mac_addr ) != NULL )
 	{
-		dprintf( "NET: 0x%x:0x%x attempted to register already registered mac address %x:%x:%x:%x:%x:%x \n", sender.pid, sender.tid, msg->mac_addr.mac[0], msg->mac_addr.mac[1], msg->mac_addr.mac[2], msg->mac_addr.mac[3], msg->mac_addr.mac[4], msg->mac_addr.mac[5] );
+		dprintf( "NET: 0x%x attempted to register already registered mac address %x:%x:%x:%x:%x:%x \n", sender, msg->mac_addr.mac[0], msg->mac_addr.mac[1], msg->mac_addr.mac[2], msg->mac_addr.mac[3], msg->mac_addr.mac[4], msg->mac_addr.mac[5] );
 		
 		// send response (fail)
 		net_reply_t reply = { 0 };
-		send_ipc( sender, CODE_net_device_register, &reply, sizeof( reply ), NULL, 0 );
+		post_ipc( sender, CODE_net_device_register, &reply, sizeof( reply ), NULL, 0 );
 		return;
 	}
-	dprintf( "NET: 0x%x:0x%x registered mac address %x:%x:%x:%x:%x:%x \n", sender.pid, sender.tid, msg->mac_addr.mac[0], msg->mac_addr.mac[1], msg->mac_addr.mac[2], msg->mac_addr.mac[3], msg->mac_addr.mac[4], msg->mac_addr.mac[5] );
+	dprintf( "NET: 0x%x registered mac address %x:%x:%x:%x:%x:%x \n", sender, msg->mac_addr.mac[0], msg->mac_addr.mac[1], msg->mac_addr.mac[2], msg->mac_addr.mac[3], msg->mac_addr.mac[4], msg->mac_addr.mac[5] );
 	
 	// remember the device (it has no name yet: the message doesn't carry one)
 	device_t dev;
@@ -189,24 +189,24 @@ static void device_register( net_device_register_t* msg, thread_num sender )
 	
 	// send response (success=1)
 	net_reply_t reply = { 1 };
-	send_ipc( sender, CODE_net_device_register, &reply, sizeof( reply ), NULL, 0 );
+	post_ipc( sender, CODE_net_device_register, &reply, sizeof( reply ), NULL, 0 );
 	
 	// propagate changes to protocols
 	send_ds_to_all();
 }
 
 // device wants to remove itself from net
-static void device_unregister( net_device_unregister_t* msg, thread_num sender )
+static void device_unregister( net_device_unregister_t* msg, pid_t sender )
 {
 	// check if device is owned by sender
 	device_t* dev = device_list.Find( msg->mac_addr );
-	if( !dev || dev->owner.pid != sender.pid )
+	if( !dev || dev->owner != sender )
 	{
-		dprintf( "NET: 0x%x:0x%x does not own mac address %x:%x:%x:%x:%x:%x but attempted to unregister it \n", sender.pid, sender.tid, msg->mac_addr.mac[0], msg->mac_addr.mac[1], msg->mac_addr.mac[2], msg->mac_addr.mac[3], msg->mac_addr.mac[4], msg->mac_addr.mac[5] );
+		dprintf( "NET: 0x%x does not own mac address %x:%x:%x:%x:%x:%x but attempted to unregister it \n", sender, msg->mac_addr.mac[0], msg->mac_addr.mac[1], msg->mac_addr.mac[2], msg->mac_addr.mac[3], msg->mac_addr.mac[4], msg->mac_addr.mac[5] );
 		
 		// send response (fail)
 		net_reply_t reply = { 0 };
-		send_ipc( sender, CODE_net_device_unregister, &reply, sizeof( reply ), NULL, 0 );
+		post_ipc( sender, CODE_net_device_unregister, &reply, sizeof( reply ), NULL, 0 );
 		return;
 	}
 	
@@ -215,7 +215,7 @@ static void device_unregister( net_device_unregister_t* msg, thread_num sender )
 	
 	// send response (success=1)
 	net_reply_t reply = { 1 };
-	send_ipc( sender, CODE_net_device_unregister, &reply, sizeof( reply ), NULL, 0 );
+	post_ipc( sender, CODE_net_device_unregister, &reply, sizeof( reply ), NULL, 0 );
 	
 	// propagate changes to protocols
 	send_ds_to_all();
@@ -229,13 +229,13 @@ static void device_unregister( net_device_unregister_t* msg, thread_num sender )
 //////////////////////////////////////////////////////////
 
 // net recieved a frame from device
-static void device_recieved_frame( net_device_recieved_frame_t* msg, thread_num sender )
+static void device_recieved_frame( net_device_recieved_frame_t* msg, pid_t sender )
 {
-	// check mac address against sender's thread_num
+	// check mac address against sender's pid
 	device_t* dev = device_list.Find( msg->source_addr );
-	if( !dev || dev->owner.pid != sender.pid )
+	if( !dev || dev->owner != sender )
 	{
-		dprintf( "NET: 0x%x:0x%x does not own device with mac address %x:%x:%x:%x:%x:%x but attempted to send a packet from it \n", sender.pid, sender.tid, msg->source_addr.mac[0], msg->source_addr.mac[1], msg->source_addr.mac[2], msg->source_addr.mac[3], msg->source_addr.mac[4], msg->source_addr.mac[5] );
+		dprintf( "NET: 0x%x does not own device with mac address %x:%x:%x:%x:%x:%x but attempted to send a packet from it \n", sender, msg->source_addr.mac[0], msg->source_addr.mac[1], msg->source_addr.mac[2], msg->source_addr.mac[3], msg->source_addr.mac[4], msg->source_addr.mac[5] );
 		return;
 	}
 	
@@ -243,18 +243,18 @@ static void device_recieved_frame( net_device_recieved_frame_t* msg, thread_num 
 	protocol_t* proto = protocol_list.Find( msg->protocol );
 	if( proto != NULL )
 	{
-		send_ipc( proto->owner, CODE_net_protocol_send_frame, msg, sizeof( net_device_recieved_frame_t ) + msg->data_length, NULL, 0 );
+		post_ipc( proto->owner, CODE_net_protocol_send_frame, msg, sizeof( net_device_recieved_frame_t ) + msg->data_length, NULL, 0 );
 	}
 }
 
 // net recieved a packet from a protocol
-static void protocol_recieved_packet( net_protocol_recieved_packet_t* msg, thread_num sender )
+static void protocol_recieved_packet( net_protocol_recieved_packet_t* msg, pid_t sender )
 {
 	// check protocol against sender
 	protocol_t* proto = protocol_list.Find( msg->protocol );
-	if( !proto || proto->owner.pid != sender.pid )
+	if( !proto || proto->owner != sender )
 	{
-		dprintf( "NET: 0x%x:0x%x does not own proto 0x%x but attempted to send a packet from it \n", sender.pid, sender.tid, msg->protocol );
+		dprintf( "NET: 0x%x does not own proto 0x%x but attempted to send a packet from it \n", sender, msg->protocol );
 		return;
 	}
 	
@@ -267,7 +267,7 @@ static void protocol_recieved_packet( net_protocol_recieved_packet_t* msg, threa
 		_listNode<device_t>* Node = device_list.GetNodes();
 		while( Node )
 		{
-			send_ipc( Node->data.owner, CODE_net_device_send_packet, msg, sizeof( net_protocol_recieved_packet_t ) + msg->data_length, NULL, 0 );
+			post_ipc( Node->data.owner, CODE_net_device_send_packet, msg, sizeof( net_protocol_recieved_packet_t ) + msg->data_length, NULL, 0 );
 			Node = Node->next;
 		}
 	}
@@ -276,7 +276,7 @@ static void protocol_recieved_packet( net_protocol_recieved_packet_t* msg, threa
 		device_t* dev = device_list.Find( msg->source_addr );
 		if( dev != NULL )
 		{
-			send_ipc( dev->owner, CODE_net_device_send_packet, msg, sizeof( net_protocol_recieved_packet_t ) + msg->data_length, NULL, 0 );
+			post_ipc( dev->owner, CODE_net_device_send_packet, msg, sizeof( net_protocol_recieved_packet_t ) + msg->data_length, NULL, 0 );
 		}
 	}
 }
@@ -286,17 +286,20 @@ static void protocol_recieved_packet( net_protocol_recieved_packet_t* msg, threa
 
 void entry( void )	// (declared extern "C" in os.h)
 {
-	u32 code;
 	set_ipc_name("NET");
 	dprintf( "NET started \n" );
 	
 	char* buffer = (char*)malloc(16384);
 	while( 1 )
 	{
-		thread_num sender;
-		receive_ipc( &sender, &code, buffer, 16384, NULL, 0 );
+		ipc_mesg ipc_in = {};
+		ipc_in.to = INVALID_PID;
+		ipc_in.copy_data = buffer;
+		ipc_in.copy_length = 16384;
+		receive_ipc( &ipc_in );
+		pid_t sender = ipc_in.to;
 		
-		switch( code )
+		switch( ipc_in.message )
 		{
 		case CODE_net_protocol_register:
 			protocol_register( (net_protocol_register_t*)buffer, sender );
@@ -323,7 +326,7 @@ void entry( void )	// (declared extern "C" in os.h)
 			break;
 			
 		default:
-			dprintf( "NET: recieved bad ipc 0x%x from 0x%x:0x%x \n", (unsigned int)code, sender.pid, sender.tid );
+			dprintf( "NET: recieved bad ipc 0x%x from 0x%x \n", (unsigned int)ipc_in.message, sender );
 			break;
 		}
 	}
