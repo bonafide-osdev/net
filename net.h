@@ -44,4 +44,14 @@ bool device_send_packet(size_t id, const void *data, size_t length);
 // protocols.c: what the packets are for
 void protocol_new_packet(size_t id, void *data, size_t length);
 
+// (These are in proto/. What they get doesn't have the headers from before theirs, and
+// IP addresses are numbers: not as they are in packets)
+void new_arp_packet(size_t id, const void *data, size_t length);
+void new_ip_packet(size_t id, void *data, size_t length);
+void new_udp_packet(size_t id, u32 sip, u32 dip, void *data, size_t length);
+
+// The checksum that IP and what goes in it have. (Of something that has its own in it,
+// it's 0)
+u16 onescomp(const void *data, size_t length);
+
 #endif

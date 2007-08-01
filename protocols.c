@@ -17,7 +17,15 @@ void protocol_new_packet(size_t id, void *data, size_t length){
 	if(length < sizeof(net_ether)){
 		return;
 	}
+	void *inside = (u8 *)data + sizeof(net_ether);
+	length -= sizeof(net_ether);
 	switch(ntohs(ether->type)){
+		case ARP_PACKET:
+			new_arp_packet(id, inside, length);
+			break;
+		case IP_PACKET:
+			new_ip_packet(id, inside, length);
+			break;
 		default:
 			printf("NET: on %u, a packet ", (unsigned)id + 1);
 			print_mac("from", ether->src);
