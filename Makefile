@@ -1,8 +1,10 @@
 MODULE_NAME = net
-C_CODE =
+C_CODE = main.c devices.c protocols.c
 ASM_CODE =
-D_CODE = main.d net_classes.d net_mesgs.d app.d device.d protocol.d
 CLEAN =
 ALL_TARGETS =
 
-include $(BUILD_HELPERS)/Makefile.user-d
+LDOPTS = $(STAGING)/lib/libauth.a $(STAGING)/lib/libdevmgr.a
+ALL_OBJS = $(STAGING)/lib/libauth.a $(STAGING)/lib/libdevmgr.a
+
+include $(BUILD_HELPERS)/Makefile.user

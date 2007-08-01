@@ -1,0 +1,74 @@
+//              ---- main.c ----
+// this source code (making up part of the NET engine)
+// is copyright 2007 ScottNZ LTD, ALL RIGHTS RESERVED
+// this code is covered by the BGL (BFOS Global License)
+
+// we have serveral jobs, but basically
+// we connect with network drivers
+// connect with protocols
+// connect with user-space applications
+
+// this means we can:
+//	send and recieve packets (with the correct protocol header (and tail))
+//	share devices between users (with the auth engines help)
+//	provide a complete protocol stack
+
+#include "sys/os.h"
+#include "extra/diag.h"
+#include "auth/auth.h"
+#include "devmgr/devmgr.h"
+
+#include "net.h"
+
+// Any of the packets that devmgr or the drivers send
+union packet {
+	net_packet header; // (devmgr's is the same)
+	devmgr_find_class found;
+	net_ident ident;
+	net_data data;
+	u8 space[sizeof(net_data) + NET_MAX_PACKET];
+};
+
+static void handle_message(cap_id from, const union packet *p, size_t size, cap_id cap){
+	if(from.id == devmgr_get_cap().id){
+		if(size == sizeof(p->found) && p->header.type == DEVMGR_ENGINE_FIND_CLASS && cap.id != 0){
+			// The driver knows, and will say what it has. There could be more
+			printf("NET: found a driver, cap = 0x%x\n", (unsigned)cap.id);
+			if(!devmgr_want_class("Networking")){
+				printf("NET: couldn't talk to devmgr\n");
+			}
+			return;
+		}
+	}else if(size == sizeof(p->ident) && p->header.type == NET_IDENT_DEVICE){
+		if(!device_add(from, p->ident.drivid, p->ident.mac)){
+			printf("NET: couldn't add a device\n");
+		}
+		return;
+	}else if(size >= sizeof(p->data) && p->header.type == NET_PACKET_RECV && p->data.length <= size - sizeof(p->data)){
+		device_recv_packet(from, &p->data);
+		return;
+	}
+	printf("NET: not sure how to handle 0x%x (%u bytes)\n", (unsigned)p->header.type, (unsigned)size);
+}
+
+int main(void){
+	set_description("NET");
+	if(!auth_init_connect() || !devmgr_init(auth_get_service("devmgr"))){
+		printf("NET: could not start, there's no devmgr\n");
+		return 1;
+	}
+	if(!devmgr_want_class("Networking")){
+		printf("NET: couldn't ask for drivers\n");
+	}
+	printf("This is NET, I will be your network connector today\n");
+	while(1){
+		static union packet p;
+		cap_id from = { CAP_ALL }, cap = { 0 };
+		size_t size = ipc_recv(&from, &p, sizeof(p), &cap, 1, true);
+		if(size >= sizeof(p.header)){
+			handle_message(from, &p, size, cap);
+		}else if(size == 0){
+			yield(); // (NPM's doesn't wait)
+		}
+	}
+}
