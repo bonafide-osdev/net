@@ -5,6 +5,8 @@
 
 // we implement IP(v4) here
 
+#include "stdlib.h"
+#include "string.h"
 #include "extra/diag.h"
 
 #include "../net.h"
@@ -49,4 +51,31 @@ void new_ip_packet(size_t id, void *data, size_t length){
 			printf("NET: IP proto %u not known\n", packet->proto);
 			break;
 	}
+}
+
+#define IP_MAX (1500 - sizeof(net_ip)) // the most that fits in one packet
+
+bool send_ip_packet(size_t id, const void *data, size_t length, u32 dip, u8 proto){
+	static u16 ident = 0; // (each one's is different)
+	u8 mac[6];
+	if(length > IP_MAX || device_get(id) == NULL || !arp_find_ip(id, dip, mac)){
+		return false;
+	}
+	net_ip *packet = calloc(1, sizeof(net_ip) + length);
+	if(packet == NULL){
+		return false;
+	}
+	packet->version = IP_VER;
+	packet->HL = sizeof(net_ip) / 4;
+	packet->TL = htons(sizeof(net_ip) + length);
+	packet->ident = htons(ident++);
+	packet->TTL = 32; // last a while
+	packet->proto = proto;
+	packet->src = htonl(device_get(id)->ip);
+	packet->dst = htonl(dip);
+	packet->HC = onescomp(packet, sizeof(net_ip));
+	memcpy(packet + 1, data, length);
+	bool ok = protocol_send_packet(id, packet, sizeof(net_ip) + length, mac, IP_PACKET);
+	free(packet);
+	return ok;
 }

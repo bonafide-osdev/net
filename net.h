@@ -28,10 +28,26 @@ static inline u32 htonl(u32 n){
 
 // devices.c: network cards. (Everywhere here, an id is a place in a list, from 0.
 // Their drivers are told one more than that)
+typedef enum { dhcp_none, dhcp_sent_discover, dhcp_offered } dhcp_state;
+
+struct dhcp_status {
+	dhcp_state state;
+	u32 ident; // what this conversation's called
+	u32 ip; // which ip have we been offered ?
+	u32 server; // who by
+};
+
 struct device {
 	cap_id cap; // to talk to its driver
 	u32 drivid; // the driver's id for it
 	u8 mac[6];
+	// (these are all 0 until it has an address)
+	u32 ip;
+	u32 netmask;
+	u32 gateway;
+	u32 broadcast;
+	u32 dns;
+	struct dhcp_status dhcp;
 };
 
 bool device_add(cap_id driver, u32 drivid, const u8 mac[6]);
@@ -43,12 +59,26 @@ bool device_send_packet(size_t id, const void *data, size_t length);
 
 // protocols.c: what the packets are for
 void protocol_new_packet(size_t id, void *data, size_t length);
+bool protocol_send_packet(size_t id, const void *data, size_t length, const u8 mac[6], u16 proto);
 
 // (These are in proto/. What they get doesn't have the headers from before theirs, and
 // IP addresses are numbers: not as they are in packets)
 void new_arp_packet(size_t id, const void *data, size_t length);
 void new_ip_packet(size_t id, void *data, size_t length);
 void new_udp_packet(size_t id, u32 sip, u32 dip, void *data, size_t length);
+void new_dhcp_packet(size_t id, u32 sip, const void *data, size_t length);
+
+// Send something. (false: it couldn't be sent)
+bool send_ip_packet(size_t id, const void *data, size_t length, u32 dip, u8 proto);
+bool udp_send_mesg(size_t id, const void *data, size_t length, u32 dip, u16 dport, u16 sport);
+
+// Whose address is it ? false: we don't know, but have asked
+bool arp_find_ip(size_t id, u32 ip, u8 mac[6]);
+
+// Get an address for a device
+bool dhcp_start(size_t id);
+
+#define IP_EVERYONE 0xFFFFFFFF // (on the local network)
 
 // The checksum that IP and what goes in it have. (Of something that has its own in it,
 // it's 0)

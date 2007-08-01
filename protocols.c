@@ -3,6 +3,8 @@
 // is copyright 2007 ScottNZ LTD, ALL RIGHTS RESERVED
 // this code is covered by the BGL (BFOS Global License)
 
+#include "stdlib.h"
+#include "string.h"
 #include "extra/diag.h"
 
 #include "net.h"
@@ -33,4 +35,20 @@ void protocol_new_packet(size_t id, void *data, size_t length){
 			printf("(type = 0x%x)\n", ntohs(ether->type));
 			break;
 	}
+}
+
+bool protocol_send_packet(size_t id, const void *data, size_t length, const u8 mac[6], u16 proto){
+	const struct device *d = device_get(id);
+	net_ether *ether = malloc(sizeof(net_ether) + length);
+	if(d == NULL || ether == NULL){
+		free(ether);
+		return false;
+	}
+	memcpy(ether->dst, mac, sizeof(ether->dst));
+	memcpy(ether->src, d->mac, sizeof(ether->src));
+	ether->type = htons(proto);
+	memcpy(ether + 1, data, length);
+	bool ok = device_send_packet(id, ether, sizeof(net_ether) + length);
+	free(ether);
+	return ok;
 }

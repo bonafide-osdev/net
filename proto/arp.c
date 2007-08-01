@@ -50,6 +50,8 @@ static void arp_update(size_t id, u32 ip, const u8 mac[6]){
 	get_time(&ar->time);
 }
 
+static bool send_arp(size_t id, u16 op, const u8 mac[6], u32 ip);
+
 void new_arp_packet(size_t id, const void *data, size_t length){
 	const net_arp_ip *packet = data;
 	if(length < sizeof(net_arp_ip) || ntohs(packet->hard_type) != 1 || ntohs(packet->prot_type) != IP_PACKET
@@ -62,4 +64,45 @@ void new_arp_packet(size_t id, const void *data, size_t length){
 		return;
 	}
 	arp_update(id, ntohl(packet->ip_sender), packet->enet_sender);
+	const struct device *d = device_get(id);
+	if(op == ARP_OP_REQ && d->ip != 0 && ntohl(packet->ip_target) == d->ip){
+		send_arp(id, ARP_OP_REPLY, packet->enet_sender, ntohl(packet->ip_sender));
+	}
+}
+
+static bool send_arp(size_t id, u16 op, const u8 mac[6], u32 ip){
+	static const u8 everyone[6] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
+	const struct device *d = device_get(id);
+	net_arp_ip packet = {
+		.hard_type = htons(1),
+		.prot_type = htons(IP_PACKET),
+		.hard_size = 6,
+		.prot_size = 4,
+		.op = htons(op),
+		.ip_sender = htonl(d->ip),
+		.ip_target = htonl(ip),
+	};
+	memcpy(packet.enet_sender, d->mac, sizeof(packet.enet_sender));
+	if(op == ARP_OP_REPLY){
+		memcpy(packet.enet_target, mac, sizeof(packet.enet_target));
+	}
+	return protocol_send_packet(id, &packet, sizeof(packet), (op == ARP_OP_REPLY) ? mac : everyone, ARP_PACKET);
+}
+
+bool arp_find_ip(size_t id, u32 ip, u8 mac[6]){
+	const struct device *d = device_get(id);
+	if(ip == IP_EVERYONE || (d->broadcast != 0 && ip == d->broadcast)){
+		memset(mac, 0xFF, 6);
+		return true;
+	}
+	if(d->gateway != 0 && ((ip ^ d->ip) & d->netmask) != 0){
+		ip = d->gateway; // (it's not on the local network)
+	}
+	const struct arp_resolve *ar = arp_find(id, ip);
+	if(ar == NULL){
+		send_arp(id, ARP_OP_REQ, NULL, ip);
+		return false;
+	}
+	memcpy(mac, ar->mac, sizeof(ar->mac));
+	return true;
 }

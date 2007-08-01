@@ -38,7 +38,7 @@ bool device_add(cap_id driver, u32 drivid, const u8 mac[6]){
 		.drivid = drivid,
 	};
 	memcpy(ni.mac, mac, sizeof(ni.mac));
-	return ipc_reply(driver, &ni, sizeof(ni), NULL, 0);
+	return ipc_reply(driver, &ni, sizeof(ni), NULL, 0) && dhcp_start(device_count - 1);
 }
 
 bool device_send_packet(size_t id, const void *data, size_t length){

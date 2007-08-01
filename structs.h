@@ -66,4 +66,60 @@ typedef struct __attribute__((__packed__)) {
 	u16 checksum;
 } net_udp;
 
+// what its checksum covers too
+typedef struct __attribute__((__packed__)) {
+	u32 sip;
+	u32 dip;
+	u8 zero;
+	u8 proto;
+	u16 length;
+} pseudo_ip;
+
+// DHCP - dynamic host configuration protocol
+#define DHCP_PORT_SERVER 67
+#define DHCP_PORT_CLIENT 68
+#define DHCP_OP_REQ 1
+#define DHCP_OP_REPLY 2
+#define DHCP_BROADCAST 0x8000 // (reply to everyone, as we don't have an address)
+#define DHCP_COOKIE 0x63825363
+
+typedef struct __attribute__((__packed__)) {
+	u8 op_code;
+	u8 ht;
+	u8 hal;
+	u8 hops;
+	u32 ident;
+	u16 secs;
+	u16 flags;
+	u32 client_ip;
+	u32 your_ip;
+	u32 server_ip;
+	u32 gateway_ip;
+	u8 cha[16];
+	u8 sname[64];
+	u8 bootfile[128];
+	u32 cookie;
+	u8 options[]; // each is what it is, how long, and then that much data
+} net_dhcp;
+
+// What sort of message it is (in the option for that)
+enum { DHCP_DISCOVER = 1, DHCP_OFFER, DHCP_REQUEST, DHCP_DECLINE, DHCP_ACK, DHCP_NAK, DHCP_RELEASE };
+
+// The options that we use
+enum {
+	DHCP_OPT_PAD = 0, // (this and END are only one byte)
+	DHCP_OPT_NETMASK = 1,
+	DHCP_OPT_GATEWAY = 3,
+	DHCP_OPT_DNS = 6,
+	DHCP_OPT_BROADCAST = 28,
+	DHCP_OPT_IP = 50,
+	DHCP_OPT_LEASE = 51,
+	DHCP_OPT_TYPE = 53,
+	DHCP_OPT_SERVER = 54,
+	DHCP_OPT_WANTED = 55,
+	DHCP_OPT_RENEW = 58,
+	DHCP_OPT_REBIND = 59,
+	DHCP_OPT_END = 255
+};
+
 #endif
