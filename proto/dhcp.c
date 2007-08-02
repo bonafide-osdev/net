@@ -48,6 +48,25 @@ bool dhcp_start(size_t id){
 	return send_message(id, options, sizeof(options));
 }
 
+static u8 *put_number(u8 *option, u8 what, u32 number){
+	*option++ = what;
+	*option++ = 4;
+	for(int shift = 24; shift >= 0; shift -= 8){
+		*option++ = number >> shift;
+	}
+	return option;
+}
+
+// Ask for the address that we were offered
+static bool send_request(size_t id){
+	const struct device *d = device_get(id);
+	u8 options[32] = { DHCP_OPT_TYPE, 1, DHCP_REQUEST }, *next = options + 3;
+	next = put_number(next, DHCP_OPT_IP, d->dhcp.ip);
+	next = put_number(next, DHCP_OPT_SERVER, d->dhcp.server);
+	*next++ = DHCP_OPT_END;
+	return send_message(id, options, next - options);
+}
+
 // What a server said
 struct answer {
 	u8 type;
@@ -107,10 +126,13 @@ static bool read_options(struct answer *a, const u8 *data, size_t length){
 // We asked who has an address for us
 static void got_offer(size_t id, u32 ip, const struct answer *a){
 	struct device *d = device_get(id);
-	d->dhcp.state = dhcp_offered;
 	d->dhcp.ip = ip;
 	d->dhcp.server = a->server;
+	d->dhcp.state = dhcp_sent_request;
 	printf("NET: offered " IP_FORMAT " by " IP_FORMAT "\n", IP_PARTS(ip), IP_PARTS(a->server));
+	if(!send_request(id)){
+		printf("NET: couldn't ask for it\n");
+	}
 }
 
 void new_dhcp_packet(size_t id, u32 sip, const void *data, size_t length){

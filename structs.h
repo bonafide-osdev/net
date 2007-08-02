@@ -58,6 +58,16 @@ typedef struct __attribute__((__packed__)) {
 #define IP_FO_MORE 0x2000 // there are more parts
 #define IP_FO_OFFSET 0x1FFF
 
+// ICMP - internet control message protocol
+#define ICMP_ECHO_REPLY 0
+#define ICMP_ECHO 8
+
+typedef struct __attribute__((__packed__)) {
+	u8 type;
+	u8 code;
+	u16 checksum;
+} net_icmp;
+
 // UDP - user datagram protocol
 typedef struct __attribute__((__packed__)) {
 	u16 sport;

@@ -28,7 +28,7 @@ static inline u32 htonl(u32 n){
 
 // devices.c: network cards. (Everywhere here, an id is a place in a list, from 0.
 // Their drivers are told one more than that)
-typedef enum { dhcp_none, dhcp_sent_discover, dhcp_offered } dhcp_state;
+typedef enum { dhcp_none, dhcp_sent_discover, dhcp_sent_request } dhcp_state;
 
 struct dhcp_status {
 	dhcp_state state;
@@ -65,6 +65,7 @@ bool protocol_send_packet(size_t id, const void *data, size_t length, const u8 m
 // IP addresses are numbers: not as they are in packets)
 void new_arp_packet(size_t id, const void *data, size_t length);
 void new_ip_packet(size_t id, void *data, size_t length);
+void new_icmp_packet(size_t id, u32 sip, u32 dip, void *data, size_t length);
 void new_udp_packet(size_t id, u32 sip, u32 dip, void *data, size_t length);
 void new_dhcp_packet(size_t id, u32 sip, const void *data, size_t length);
 

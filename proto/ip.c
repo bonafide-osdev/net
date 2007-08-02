@@ -44,6 +44,9 @@ void new_ip_packet(size_t id, void *data, size_t length){
 	void *inside = (u8 *)data + header;
 	length = total - header; // (ethernet makes short ones longer)
 	switch(packet->proto){
+		case IP_TYPE_ICMP:
+			new_icmp_packet(id, sip, dip, inside, length);
+			break;
 		case IP_TYPE_UDP:
 			new_udp_packet(id, sip, dip, inside, length);
 			break;
