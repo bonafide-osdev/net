@@ -28,13 +28,27 @@ static inline u32 htonl(u32 n){
 
 // devices.c: network cards. (Everywhere here, an id is a place in a list, from 0.
 // Their drivers are told one more than that)
-typedef enum { dhcp_none, dhcp_sent_discover, dhcp_sent_request } dhcp_state;
+typedef enum {
+	dhcp_none,
+	dhcp_sent_discover,
+	dhcp_sent_request,
+	dhcp_do_ok, // we have an address
+	dhcp_do_renew, // and are asking its server if we can keep it
+	dhcp_do_rebind // and are asking all of them, as it hasn't answered
+} dhcp_state;
 
 struct dhcp_status {
 	dhcp_state state;
 	u32 ident; // what this conversation's called
 	u32 ip; // which ip have we been offered ?
 	u32 server; // who by
+	// Times (in 100ths of a second)
+	u64 start; // when we asked for it: what the server says is from then
+	u64 renew; // when to ask its server again
+	u64 rebind; // when to ask any server
+	u64 lease; // when it isn't ours any more
+	u64 retry; // when to say it again, if nobody answers
+	u32 wait; // how long that was
 };
 
 struct device {
@@ -78,6 +92,8 @@ bool arp_find_ip(size_t id, u32 ip, u8 mac[6]);
 
 // Get an address for a device
 bool dhcp_start(size_t id);
+// Do what it's time for, for all of them. (Something calls this each second)
+void dhcp_check(void);
 
 #define IP_EVERYONE 0xFFFFFFFF // (on the local network)
 

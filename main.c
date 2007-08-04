@@ -13,7 +13,9 @@
 //	share devices between users (with the auth engines help)
 //	provide a complete protocol stack
 
+#include <pthread.h>
 #include "sys/os.h"
+#include "extra/threads.h"
 #include "extra/diag.h"
 #include "auth/auth.h"
 #include "devmgr/devmgr.h"
@@ -51,6 +53,21 @@ static void handle_message(cap_id from, const union packet *p, size_t size, cap_
 	printf("NET: not sure how to handle 0x%x (%u bytes)\n", (unsigned)p->header.type, (unsigned)size);
 }
 
+static pthread_mutex_t net_lock; // (for everything but the messages)
+
+#define THREAD_STACK 0x4000
+
+// DHCP has things to do at certain times
+static void timer(void *param){
+	(void)param;
+	while(thread_sleep(1000)){
+		pthread_mutex_lock(&net_lock);
+		dhcp_check();
+		pthread_mutex_unlock(&net_lock);
+	}
+	printf("NET: can't wait, so addresses won't be renewed\n");
+}
+
 int main(void){
 	set_description("NET");
 	if(!auth_init_connect() || !devmgr_init(auth_get_service("devmgr"))){
@@ -60,13 +77,19 @@ int main(void){
 	if(!devmgr_want_class("Networking")){
 		printf("NET: couldn't ask for drivers\n");
 	}
+	if(pthread_mutex_init(&net_lock, NULL) != 0 || create_thread(timer, NULL, THREAD_STACK).id == 0){
+		printf("NET: could not start, there's no memory\n");
+		return 1;
+	}
 	printf("This is NET, I will be your network connector today\n");
 	while(1){
 		static union packet p;
 		cap_id from = { CAP_ALL }, cap = { 0 };
 		size_t size = ipc_recv(&from, &p, sizeof(p), &cap, 1, true);
 		if(size >= sizeof(p.header)){
+			pthread_mutex_lock(&net_lock);
 			handle_message(from, &p, size, cap);
+			pthread_mutex_unlock(&net_lock);
 		}else if(size == 0){
 			yield(); // (NPM's doesn't wait)
 		}
