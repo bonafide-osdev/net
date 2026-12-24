@@ -64,6 +64,8 @@ struct device {
 	u32 gateway;
 	u32 broadcast;
 	u32 dns;
+	u32 dns_by_hand; // someone said to use this one instead (0: they didn't)
+	bool by_hand; // did someone say what the address is ?
 	struct dhcp_status dhcp;
 	bool link_local; // is it one that we chose, as there's no DHCP server ?
 	struct { // (that one, or what it might be)
@@ -119,6 +121,8 @@ bool arp_probe(size_t id, u32 ip);
 
 // Tell a program about one of the devices
 void device_ask(cap_id from, const net_udp_ask *ask);
+// Say what one's address is, for a program that's allowed to
+void device_set(cap_id from, const net_device_set *set, bool allowed);
 
 // ports.c: the UDP ports that programs have
 void ports_ask(cap_id from, const net_udp_ask *ask); // open one, close it, or wait for a packet

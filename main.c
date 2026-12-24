@@ -14,6 +14,8 @@
 //	provide a complete protocol stack
 
 #include <pthread.h>
+#include "stdlib.h"
+#include "string.h"
 #include "sys/os.h"
 #include "extra/threads.h"
 #include "extra/diag.h"
@@ -33,8 +35,48 @@ union packet {
 	net_udp_data udp_data;
 	net_tcp_message tcp;
 	net_ping_ask ping;
+	net_device_set set;
+	u8 client[sizeof(auth_packet) + sizeof(auth_service_cap)]; // (from auth)
 	u8 space[sizeof(net_udp_data) + NET_UDP_MAX]; // (the biggest)
 };
+
+// The programs that are allowed to set addresses, by their caps
+struct setter {
+	struct setter *next;
+	cap_id program;
+};
+static struct setter *setters = NULL;
+
+// auth says that a program can talk to us
+static void client_add(const auth_service_cap *asc){
+	if((asc->rights & AUTH_RIGHT_NETWORK) == 0){
+		return; // (it can do the rest, which anyone can)
+	}
+	struct setter *s = malloc(sizeof(struct setter));
+	if(s != NULL){
+		*s = (struct setter){ setters, asc->cap };
+		setters = s;
+	}
+}
+
+static bool is_setter(cap_id program){
+	const struct setter *s = setters;
+	while(s != NULL && s->program.id != program.id){
+		s = s->next;
+	}
+	return s != NULL;
+}
+
+static void setter_gone(cap_id program){
+	for(struct setter **s = &setters; *s != NULL; s = &(*s)->next){
+		if((*s)->program.id == program.id){
+			struct setter *gone = *s;
+			*s = gone->next;
+			free(gone);
+			return;
+		}
+	}
+}
 
 static void handle_message(cap_id from, const union packet *p, size_t size, cap_id cap){
 	if(from.id == devmgr_get_cap().id){
@@ -61,6 +103,9 @@ static void handle_message(cap_id from, const union packet *p, size_t size, cap_
 	}else if(size == sizeof(p->udp_ask) && p->header.type == NET_DEVICE_INFO){
 		device_ask(from, &p->udp_ask);
 		return;
+	}else if(size == sizeof(p->set) && p->header.type == NET_DEVICE_SET){
+		device_set(from, &p->set, is_setter(from));
+		return;
 	}else if(size >= sizeof(p->udp_data) && p->header.type == NET_UDP_SEND && p->udp_data.length == size - sizeof(p->udp_data)){
 		ports_send(from, &p->udp_data);
 		return;
@@ -70,8 +115,11 @@ static void handle_message(cap_id from, const union packet *p, size_t size, cap_
 	}else if(size >= sizeof(p->tcp) && p->header.type == NET_TCP && p->header.data_length == size - sizeof(net_packet)){
 		sockets_message(from, &p->tcp);
 		return;
-	}else if(from.id == auth_get_cap().id && p->header.type == AUTH_SERVICE_CAP){
-		return; // (a program wants to talk to us, which any of them can)
+	}else if(from.id == auth_get_cap().id && p->header.type == AUTH_SERVICE_CAP && size == sizeof(p->client)){
+		auth_service_cap asc;
+		memcpy(&asc, &p->client[sizeof(auth_packet)], sizeof(asc));
+		client_add(&asc);
+		return;
 	}
 	printf("NET: not sure how to handle 0x%x (%u bytes)\n", (unsigned)p->header.type, (unsigned)size);
 }
@@ -116,6 +164,10 @@ int main(void){
 	printf("This is NET, I will be your network connector today\n");
 	while(1){
 		static union packet p;
+		// (some can come while we wait for something else from auth)
+		for(auth_service_cap kept; auth_kept_client(&kept); ){
+			client_add(&kept);
+		}
 		cap_id from = { CAP_ALL }, cap = { 0 };
 		size_t size = ipc_recv(&from, &p, sizeof(p), &cap, 1, true);
 		if(size >= sizeof(p.header)){
@@ -126,6 +178,7 @@ int main(void){
 		}else if(size == 0){
 			if(from.id != CAP_ALL){
 				pthread_mutex_lock(&net_lock);
+				setter_gone(from);
 				ports_program_gone(from);
 				pings_program_gone(from);
 				sockets_program_gone(from);

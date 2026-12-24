@@ -77,10 +77,76 @@ void device_ask(cap_id from, const net_udp_ask *ask){
 			.ip = d->ip,
 			.netmask = d->netmask,
 			.gateway = d->gateway,
-			.dns = d->dns,
+			.dns = (d->dns_by_hand != 0) ? d->dns_by_hand : d->dns,
 			.link_local = d->link_local,
+			.by_hand = d->by_hand,
 		};
 		memcpy(info.mac, d->mac, sizeof(info.mac));
 	}
 	ports_answer(from, NET_DEVICE_INFO, ask->uid, (d != NULL) ? net_udp_ok : net_udp_nothing, &info, sizeof(info));
+}
+
+// Can a computer have this address ?
+static bool is_usable(u32 ip){
+	const u32 first = ip >> 24;
+	return first != 0 && first != 127 && first < 224; // (from there, they're for many computers or nobody)
+}
+
+static bool is_address_ok(const net_device_set *s){
+	const u32 others = ~s->netmask; // (which part is each computer's)
+	if(!is_usable(s->ip) || s->netmask == 0 || (others & (others + 1)) != 0){
+		return false;
+	}
+	if(others > 1 && ((s->ip & others) == 0 || (s->ip & others) == others)){
+		return false; // (it's the network's, or everyone's)
+	}
+	return s->gateway == 0 || (is_usable(s->gateway) && s->gateway != s->ip && ((s->gateway ^ s->ip) & s->netmask) == 0);
+}
+
+// Forget its address, however it got it
+static void forget_address(struct device *d){
+	memset(&d->dhcp, 0, sizeof(d->dhcp));
+	d->dhcp.lease = ~(u64)0; // (one that's by hand never ends)
+	d->local.ip = 0;
+	d->link_local = d->by_hand = false;
+	d->ip = d->netmask = d->gateway = d->broadcast = d->dns = d->dns_by_hand = 0;
+}
+
+static u32 change(size_t id, const net_device_set *s){
+	struct device *d = device_get(id);
+	if(d == NULL){
+		return net_udp_nothing;
+	}
+	if(s->dns != 0 && !is_usable(s->dns) && s->dns >> 24 != 127){ // (it could be on this computer)
+		return net_udp_error;
+	}
+	switch(s->what){
+		case net_set_auto:
+			forget_address(d);
+			return dhcp_start(id) ? net_udp_ok : net_udp_error;
+		case net_set_address:
+			if(!is_address_ok(s)){
+				return net_udp_error;
+			}
+			forget_address(d);
+			d->by_hand = true;
+			d->ip = s->ip;
+			d->netmask = s->netmask;
+			d->gateway = s->gateway;
+			d->broadcast = s->ip | ~s->netmask;
+			d->dns_by_hand = s->dns;
+			printf("NET: device %u's address was set to %u.%u.%u.%u\n", (unsigned)id + 1, (unsigned)(d->ip >> 24),
+				(unsigned)(d->ip >> 16) & 0xFF, (unsigned)(d->ip >> 8) & 0xFF, (unsigned)d->ip & 0xFF);
+			arp_probe(id, d->ip); // (so that everyone knows)
+			return net_udp_ok;
+		case net_set_dns:
+			d->dns_by_hand = s->dns;
+			return net_udp_ok;
+	}
+	return net_udp_error;
+}
+
+void device_set(cap_id from, const net_device_set *set, bool allowed){
+	const u32 status = allowed ? change(set->which, set) : net_udp_not_allowed;
+	ports_answer(from, NET_DEVICE_SET, set->uid, status, NULL, 0);
 }

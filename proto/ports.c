@@ -78,7 +78,9 @@ void ports_answer(cap_id to, u32 type, u32 uid, u32 status, const void *data, si
 		u8 space[NET_UDP_MAX];
 	} p;
 	p.packet = (struct packet){ .length = length };
-	memcpy(p.packet.data, data, length);
+	if(length > 0){
+		memcpy(p.packet.data, data, length);
+	}
 	answer(to, type, uid, status, 0, &p.packet);
 }
 
