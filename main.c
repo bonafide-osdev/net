@@ -32,7 +32,7 @@ union packet {
 	net_udp_ask udp_ask;
 	net_udp_data udp_data;
 	net_tcp_message tcp;
-	u8 space[sizeof(net_tcp_message) + NET_TCP_MAX]; // (the biggest)
+	u8 space[sizeof(net_udp_data) + NET_UDP_MAX]; // (the biggest)
 };
 
 static void handle_message(cap_id from, const union packet *p, size_t size, cap_id cap){
@@ -87,6 +87,7 @@ static void timer(void *param){
 		if(tenths % 10 == 0){
 			dhcp_check();
 			link_local_check();
+			arp_check();
 		}
 		pthread_mutex_unlock(&net_lock);
 	}

@@ -104,6 +104,7 @@ bool udp_send_mesg(size_t id, const void *data, size_t length, u32 dip, u16 dpor
 // Send an IP packet to whoever has this address (or to the gateway). If we don't know who that
 // is, it's kept until they say
 bool arp_send(size_t id, u32 ip, const void *packet, size_t length);
+void arp_check(void); // (something calls this each second)
 // Ask who has an address, that we might use or do
 bool arp_probe(size_t id, u32 ip);
 

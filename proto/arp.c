@@ -18,10 +18,16 @@ struct arp_resolve {
 	u32 ip;
 	u8 mac[6];
 	u64 time; // when they last said so
+	u64 asked; // when we last asked if it's still true
 	struct arp_resolve *next;
 };
 
 static struct arp_resolve *arp_list = NULL;
+
+// (in 100ths of a second)
+#define OLD 3000 // ask again if they said so this long ago
+#define TOO_OLD 4000 // and if there's no answer, it isn't true any more
+#define ASK_EVERY 100
 
 static struct arp_resolve *arp_find(size_t id, u32 ip){
 	struct arp_resolve *ar = arp_list;
@@ -33,12 +39,14 @@ static struct arp_resolve *arp_find(size_t id, u32 ip){
 
 // Packets for addresses that we've asked about. (The next goes over the oldest)
 #define MAX_WAITING 16
+#define MAX_ASKED 3 // (once a second. Then nobody has it)
 
 static struct waiting {
 	size_t id;
 	u32 ip;
 	void *packet; // (NULL: there isn't one here)
 	size_t length;
+	u32 asked; // how many times
 } waiting[MAX_WAITING];
 static size_t next_waiting = 0;
 
@@ -54,11 +62,15 @@ static void send_waiting(const struct arp_resolve *ar){
 	}
 }
 
-static void arp_update(size_t id, u32 ip, const u8 mac[6]){
+// (new: they're talking to us, so we'll need it even if we didn't have it)
+static void arp_update(size_t id, u32 ip, const u8 mac[6], bool new){
 	if(ip == 0){
 		return; // (they don't have one yet)
 	}
 	struct arp_resolve *ar = arp_find(id, ip);
+	if(ar == NULL && !new){
+		return;
+	}
 	if(ar == NULL){
 		ar = calloc(1, sizeof(struct arp_resolve));
 		if(ar == NULL){
@@ -98,7 +110,7 @@ void new_arp_packet(size_t id, const void *data, size_t length){
 	const u32 sender = ntohl(packet->ip_sender);
 	// (or they might be about to use the one that we might)
 	link_local_taken(id, (sender != 0 || d->link_local) ? sender : ntohl(packet->ip_target));
-	arp_update(id, sender, packet->enet_sender);
+	arp_update(id, sender, packet->enet_sender, d->ip != 0 && ntohl(packet->ip_target) == d->ip);
 	if(op == ARP_OP_REQ && d->ip != 0 && ntohl(packet->ip_target) == d->ip){
 		send_arp(id, ARP_OP_REPLY, packet->enet_sender, ntohl(packet->ip_sender));
 	}
@@ -134,13 +146,56 @@ static bool arp_find_ip(size_t id, u32 *ip, u8 mac[6]){
 	if(d->gateway != 0 && ((*ip ^ d->ip) & d->netmask) != 0){
 		*ip = d->gateway;
 	}
-	const struct arp_resolve *ar = arp_find(id, *ip);
+	struct arp_resolve *ar = arp_find(id, *ip);
 	if(ar == NULL){
 		send_arp(id, ARP_OP_REQ, NULL, *ip);
 		return false;
 	}
+	u64 now;
+	get_time(&now);
+	if(now - ar->time >= OLD && now - ar->asked >= ASK_EVERY){ // (someone else could have it by now)
+		ar->asked = now;
+		send_arp(id, ARP_OP_REQ, NULL, *ip);
+	}
 	memcpy(mac, ar->mac, sizeof(ar->mac));
 	return true;
+}
+
+// Is there one before this that's waiting for the same ?
+static bool same_before(size_t which){
+	for(size_t i = 0; i < which; i++){
+		if(waiting[i].packet != NULL && waiting[i].id == waiting[which].id && waiting[i].ip == waiting[which].ip){
+			return true;
+		}
+	}
+	return false;
+}
+
+void arp_check(void){
+	u64 now;
+	get_time(&now);
+	for(struct arp_resolve **p = &arp_list; *p != NULL;){
+		struct arp_resolve *ar = *p;
+		if(now - ar->time >= TOO_OLD){
+			*p = ar->next;
+			free(ar);
+		}else{
+			p = &ar->next;
+		}
+	}
+	for(size_t i = 0; i < MAX_WAITING; i++){
+		struct waiting *w = &waiting[i];
+		if(w->packet != NULL && w->asked < MAX_ASKED && !same_before(i)){
+			send_arp(w->id, ARP_OP_REQ, NULL, w->ip);
+		}
+	}
+	for(size_t i = 0; i < MAX_WAITING; i++){
+		struct waiting *w = &waiting[i];
+		if(w->packet != NULL && ++w->asked > MAX_ASKED){
+			free(w->packet);
+			w->packet = NULL;
+		}
+	}
 }
 
 bool arp_send(size_t id, u32 ip, const void *packet, size_t length){
@@ -156,6 +211,6 @@ bool arp_send(size_t id, u32 ip, const void *packet, size_t length){
 	struct waiting *w = &waiting[next_waiting];
 	next_waiting = (next_waiting + 1) % MAX_WAITING;
 	free(w->packet); // (if it's still there, nobody has answered for a while)
-	*w = (struct waiting){ .id = id, .ip = ip, .packet = copy, .length = length };
+	*w = (struct waiting){ .id = id, .ip = ip, .packet = copy, .length = length, .asked = 1 };
 	return true;
 }
