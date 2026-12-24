@@ -31,6 +31,29 @@ static struct arp_resolve *arp_find(size_t id, u32 ip){
 	return ar;
 }
 
+// Packets for addresses that we've asked about. (The next goes over the oldest)
+#define MAX_WAITING 16
+
+static struct waiting {
+	size_t id;
+	u32 ip;
+	void *packet; // (NULL: there isn't one here)
+	size_t length;
+} waiting[MAX_WAITING];
+static size_t next_waiting = 0;
+
+// They've answered
+static void send_waiting(const struct arp_resolve *ar){
+	for(size_t i = 0; i < MAX_WAITING; i++){
+		struct waiting *w = &waiting[(next_waiting + i) % MAX_WAITING]; // (the oldest first)
+		if(w->packet != NULL && w->id == ar->id && w->ip == ar->ip){
+			protocol_send_packet(w->id, w->packet, w->length, ar->mac, IP_PACKET);
+			free(w->packet);
+			w->packet = NULL;
+		}
+	}
+}
+
 static void arp_update(size_t id, u32 ip, const u8 mac[6]){
 	if(ip == 0){
 		return; // (they don't have one yet)
@@ -48,6 +71,7 @@ static void arp_update(size_t id, u32 ip, const u8 mac[6]){
 	}
 	memcpy(ar->mac, mac, sizeof(ar->mac));
 	get_time(&ar->time);
+	send_waiting(ar);
 }
 
 static bool send_arp(size_t id, u16 op, const u8 mac[6], u32 ip);
@@ -89,20 +113,39 @@ static bool send_arp(size_t id, u16 op, const u8 mac[6], u32 ip){
 	return protocol_send_packet(id, &packet, sizeof(packet), (op == ARP_OP_REPLY) ? mac : everyone, ARP_PACKET);
 }
 
-bool arp_find_ip(size_t id, u32 ip, u8 mac[6]){
+// Whose address is it ? false: we don't know, but have asked. ip changes to the gateway's if
+// it's not on the local network
+static bool arp_find_ip(size_t id, u32 *ip, u8 mac[6]){
 	const struct device *d = device_get(id);
-	if(ip == IP_EVERYONE || (d->broadcast != 0 && ip == d->broadcast)){
+	if(*ip == IP_EVERYONE || (d->broadcast != 0 && *ip == d->broadcast)){
 		memset(mac, 0xFF, 6);
 		return true;
 	}
-	if(d->gateway != 0 && ((ip ^ d->ip) & d->netmask) != 0){
-		ip = d->gateway; // (it's not on the local network)
+	if(d->gateway != 0 && ((*ip ^ d->ip) & d->netmask) != 0){
+		*ip = d->gateway;
 	}
-	const struct arp_resolve *ar = arp_find(id, ip);
+	const struct arp_resolve *ar = arp_find(id, *ip);
 	if(ar == NULL){
-		send_arp(id, ARP_OP_REQ, NULL, ip);
+		send_arp(id, ARP_OP_REQ, NULL, *ip);
 		return false;
 	}
 	memcpy(mac, ar->mac, sizeof(ar->mac));
+	return true;
+}
+
+bool arp_send(size_t id, u32 ip, const void *packet, size_t length){
+	u8 mac[6];
+	if(arp_find_ip(id, &ip, mac)){
+		return protocol_send_packet(id, packet, length, mac, IP_PACKET);
+	}
+	void *copy = malloc(length);
+	if(copy == NULL){
+		return false;
+	}
+	memcpy(copy, packet, length);
+	struct waiting *w = &waiting[next_waiting];
+	next_waiting = (next_waiting + 1) % MAX_WAITING;
+	free(w->packet); // (if it's still there, nobody has answered for a while)
+	*w = (struct waiting){ .id = id, .ip = ip, .packet = copy, .length = length };
 	return true;
 }

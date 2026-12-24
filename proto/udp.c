@@ -11,6 +11,18 @@
 
 #include "../net.h"
 
+static bool checksum_ok(u32 sip, u32 dip, const net_udp *udp, size_t size){
+	pseudo_ip *pip = malloc(sizeof(pseudo_ip) + size);
+	if(pip == NULL){
+		return false;
+	}
+	*pip = (pseudo_ip){ .sip = htonl(sip), .dip = htonl(dip), .proto = IP_TYPE_UDP, .length = htons(size) };
+	memcpy(pip + 1, udp, size);
+	bool ok = (onescomp(pip, sizeof(pseudo_ip) + size) == 0);
+	free(pip);
+	return ok;
+}
+
 void new_udp_packet(size_t id, u32 sip, u32 dip, void *data, size_t length){
 	const net_udp *udp = data;
 	if(length < sizeof(net_udp) || ntohs(udp->length) < sizeof(net_udp) || ntohs(udp->length) > length){
@@ -18,12 +30,19 @@ void new_udp_packet(size_t id, u32 sip, u32 dip, void *data, size_t length){
 		return;
 	}
 	length = ntohs(udp->length) - sizeof(net_udp);
+	if(udp->checksum != 0 && !checksum_ok(sip, dip, udp, sizeof(net_udp) + length)){
+		printf("NET: a UDP packet is damaged\n");
+		return;
+	}
 	switch(ntohs(udp->dport)){
 		case DHCP_PORT_CLIENT:
 			new_dhcp_packet(id, sip, udp + 1, length);
 			break;
 		default:
-			printf("NET: cant handle UDP port %u yet (%u bytes for 0x%x, from 0x%x)\n", ntohs(udp->dport), (unsigned)length, (unsigned)dip, (unsigned)sip);
+			if(ports_new_packet(sip, ntohs(udp->sport), ntohs(udp->dport), udp + 1, length)){
+				break;
+			}
+			printf("NET: nobody has UDP port %u (%u bytes for 0x%x, from 0x%x)\n", ntohs(udp->dport), (unsigned)length, (unsigned)dip, (unsigned)sip);
 			break;
 	}
 }

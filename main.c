@@ -22,12 +22,14 @@
 
 #include "net.h"
 
-// Any of the packets that devmgr or the drivers send
+// Any of the packets that devmgr, the drivers or programs send
 union packet {
 	net_packet header; // (devmgr's is the same)
 	devmgr_find_class found;
 	net_ident ident;
 	net_data data;
+	net_udp_ask udp_ask;
+	net_udp_data udp_data;
 	u8 space[sizeof(net_data) + NET_MAX_PACKET];
 };
 
@@ -49,6 +51,15 @@ static void handle_message(cap_id from, const union packet *p, size_t size, cap_
 	}else if(size >= sizeof(p->data) && p->header.type == NET_PACKET_RECV && p->data.length <= size - sizeof(p->data)){
 		device_recv_packet(from, &p->data);
 		return;
+	}else if(size == sizeof(p->udp_ask) && (p->header.type == NET_UDP_OPEN || p->header.type == NET_UDP_CLOSE
+			|| p->header.type == NET_UDP_RECV)){
+		ports_ask(from, &p->udp_ask);
+		return;
+	}else if(size >= sizeof(p->udp_data) && p->header.type == NET_UDP_SEND && p->udp_data.length == size - sizeof(p->udp_data)){
+		ports_send(from, &p->udp_data);
+		return;
+	}else if(from.id == auth_get_cap().id && p->header.type == AUTH_SERVICE_CAP){
+		return; // (a program wants to talk to us, which any of them can)
 	}
 	printf("NET: not sure how to handle 0x%x (%u bytes)\n", (unsigned)p->header.type, (unsigned)size);
 }
@@ -57,12 +68,15 @@ static pthread_mutex_t net_lock; // (for everything but the messages)
 
 #define THREAD_STACK 0x4000
 
-// DHCP has things to do at certain times
+// DHCP has things to do at certain times, and programs only wait for so long
 static void timer(void *param){
 	(void)param;
-	while(thread_sleep(1000)){
+	for(u32 tenths = 0; thread_sleep(100); tenths++){
 		pthread_mutex_lock(&net_lock);
-		dhcp_check();
+		ports_check();
+		if(tenths % 10 == 0){
+			dhcp_check();
+		}
 		pthread_mutex_unlock(&net_lock);
 	}
 	printf("NET: can't wait, so addresses won't be renewed\n");
@@ -91,6 +105,11 @@ int main(void){
 			handle_message(from, &p, size, cap);
 			pthread_mutex_unlock(&net_lock);
 		}else if(size == 0){
+			if(from.id != CAP_ALL){
+				pthread_mutex_lock(&net_lock);
+				ports_program_gone(from);
+				pthread_mutex_unlock(&net_lock);
+			}
 			yield(); // (NPM's doesn't wait)
 		}
 	}

@@ -9,6 +9,7 @@
 #include "sys/types.h"
 #include "sys/cap.h"
 #include "net/net.h"
+#include "net/udp.h"
 
 #include "structs.h"
 
@@ -87,8 +88,16 @@ void new_dhcp_packet(size_t id, u32 sip, const void *data, size_t length);
 bool send_ip_packet(size_t id, const void *data, size_t length, u32 dip, u8 proto);
 bool udp_send_mesg(size_t id, const void *data, size_t length, u32 dip, u16 dport, u16 sport);
 
-// Whose address is it ? false: we don't know, but have asked
-bool arp_find_ip(size_t id, u32 ip, u8 mac[6]);
+// Send an IP packet to whoever has this address (or to the gateway). If we don't know who that
+// is, it's kept until they say
+bool arp_send(size_t id, u32 ip, const void *packet, size_t length);
+
+// ports.c: the UDP ports that programs have
+void ports_ask(cap_id from, const net_udp_ask *ask); // open one, close it, or wait for a packet
+void ports_send(cap_id from, const net_udp_data *nud);
+bool ports_new_packet(u32 sip, u16 sport, u16 dport, const void *data, size_t length); // (false: nobody has it)
+void ports_check(void); // has anyone waited for long enough ?
+void ports_program_gone(cap_id program);
 
 // Get an address for a device
 bool dhcp_start(size_t id);

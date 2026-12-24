@@ -60,8 +60,7 @@ void new_ip_packet(size_t id, void *data, size_t length){
 
 bool send_ip_packet(size_t id, const void *data, size_t length, u32 dip, u8 proto){
 	static u16 ident = 0; // (each one's is different)
-	u8 mac[6];
-	if(length > IP_MAX || device_get(id) == NULL || !arp_find_ip(id, dip, mac)){
+	if(length > IP_MAX || device_get(id) == NULL){
 		return false;
 	}
 	net_ip *packet = calloc(1, sizeof(net_ip) + length);
@@ -78,7 +77,7 @@ bool send_ip_packet(size_t id, const void *data, size_t length, u32 dip, u8 prot
 	packet->dst = htonl(dip);
 	packet->HC = onescomp(packet, sizeof(net_ip));
 	memcpy(packet + 1, data, length);
-	bool ok = protocol_send_packet(id, packet, sizeof(net_ip) + length, mac, IP_PACKET);
+	bool ok = arp_send(id, dip, packet, sizeof(net_ip) + length);
 	free(packet);
 	return ok;
 }
