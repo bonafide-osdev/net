@@ -76,7 +76,20 @@ typedef struct __attribute__((__packed__)) {
 	u16 checksum;
 } net_udp;
 
-// what its checksum covers too
+// TCP - transmission control protocol
+typedef struct __attribute__((__packed__)) {
+	u16 sport;
+	u16 dport;
+	u32 seq; // the number of its first byte
+	u32 ack; // and of the next one that the sender hasn't had
+	u8 header; // how many u32s this is, with its options (in the top 4 bits)
+	u8 flags;
+	u16 window; // how many more there's room for
+	u16 checksum;
+	u16 urgent;
+} net_tcp;
+
+// what its checksum (and TCP's) covers too
 typedef struct __attribute__((__packed__)) {
 	u32 sip;
 	u32 dip;

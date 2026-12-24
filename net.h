@@ -10,6 +10,7 @@
 #include "sys/cap.h"
 #include "net/net.h"
 #include "net/udp.h"
+#include "net/tcp.h"
 
 #include "structs.h"
 
@@ -92,6 +93,12 @@ void new_dhcp_packet(size_t id, u32 sip, const void *data, size_t length);
 
 // Send something. (false: it couldn't be sent)
 bool send_ip_packet(size_t id, const void *data, size_t length, u32 dip, u8 proto);
+// (from one of our addresses. If it's to one of them too, ip_check deals with it)
+bool send_ip_from(size_t id, u32 sip, const void *data, size_t length, u32 dip, u8 proto);
+void ip_check(void); // deal with what we've sent to ourselves
+bool is_ours(u32 ip); // is it this computer's address ?
+// Which device to use to get there, and what our address is (it can be NULL). false: there isn't one
+bool find_way(u32 ip, size_t *id, u32 *ours);
 bool udp_send_mesg(size_t id, const void *data, size_t length, u32 dip, u16 dport, u16 sport);
 
 // Send an IP packet to whoever has this address (or to the gateway). If we don't know who that
@@ -111,6 +118,11 @@ void ports_answer(cap_id to, u32 type, u32 uid, u32 status, const void *data, si
 bool ports_new_packet(u32 sip, u16 sport, u16 dport, const void *data, size_t length); // (false: nobody has it)
 void ports_check(void); // has anyone waited for long enough ?
 void ports_program_gone(cap_id program);
+
+// sockets.c: programs' TCP connections. (Each has a cap of its own)
+void sockets_message(cap_id from, const net_tcp_message *m);
+void sockets_check(void);
+void sockets_program_gone(cap_id cap);
 
 // Get an address for a device
 bool dhcp_start(size_t id);

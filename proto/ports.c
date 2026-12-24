@@ -164,38 +164,6 @@ void ports_ask(cap_id from, const net_udp_ask *ask){
 	}
 }
 
-// Is it this computer's address ?
-static bool is_ours(u32 ip){
-	if(ip >> 24 == 127){
-		return true;
-	}
-	const struct device *d;
-	for(size_t i = 0; (d = device_get(i)) != NULL; i++){
-		if(ip != 0 && d->ip == ip){
-			return true;
-		}
-	}
-	return false;
-}
-
-// Which device to use to get there. false: there isn't one
-static bool find_way(u32 ip, size_t *id){
-	const struct device *d;
-	for(size_t i = 0; (d = device_get(i)) != NULL; i++){
-		if(d->ip != 0 && ((ip ^ d->ip) & d->netmask) == 0){
-			*id = i;
-			return true;
-		}
-	}
-	for(size_t i = 0; (d = device_get(i)) != NULL; i++){
-		if(d->ip != 0 && d->gateway != 0){
-			*id = i;
-			return true;
-		}
-	}
-	return false;
-}
-
 // Send it on all of the networks that there are. false: there aren't any
 static bool send_everyone(const net_udp_data *nud){
 	const struct device *d;
@@ -219,7 +187,7 @@ void ports_send(cap_id from, const net_udp_data *nud){
 		ports_new_packet(nud->their_ip, nud->port, nud->their_port, nud->data, nud->length);
 	}else if(nud->their_ip == IP_EVERYONE){
 		status = send_everyone(nud) ? net_udp_ok : net_udp_no_way;
-	}else if(!find_way(nud->their_ip, &id)){
+	}else if(!find_way(nud->their_ip, &id, NULL)){
 		status = net_udp_no_way;
 	}else if(!udp_send_mesg(id, nud->data, nud->length, nud->their_ip, nud->their_port, nud->port)){
 		status = net_udp_error;

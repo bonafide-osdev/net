@@ -21,6 +21,7 @@
 #include "devmgr/devmgr.h"
 
 #include "net.h"
+#include "proto/tcp.h"
 
 // Any of the packets that devmgr, the drivers or programs send
 union packet {
@@ -30,7 +31,8 @@ union packet {
 	net_data data;
 	net_udp_ask udp_ask;
 	net_udp_data udp_data;
-	u8 space[sizeof(net_data) + NET_MAX_PACKET];
+	net_tcp_message tcp;
+	u8 space[sizeof(net_tcp_message) + NET_TCP_MAX]; // (the biggest)
 };
 
 static void handle_message(cap_id from, const union packet *p, size_t size, cap_id cap){
@@ -61,6 +63,9 @@ static void handle_message(cap_id from, const union packet *p, size_t size, cap_
 	}else if(size >= sizeof(p->udp_data) && p->header.type == NET_UDP_SEND && p->udp_data.length == size - sizeof(p->udp_data)){
 		ports_send(from, &p->udp_data);
 		return;
+	}else if(size >= sizeof(p->tcp) && p->header.type == NET_TCP && p->header.data_length == size - sizeof(net_packet)){
+		sockets_message(from, &p->tcp);
+		return;
 	}else if(from.id == auth_get_cap().id && p->header.type == AUTH_SERVICE_CAP){
 		return; // (a program wants to talk to us, which any of them can)
 	}
@@ -77,6 +82,8 @@ static void timer(void *param){
 	for(u32 tenths = 0; thread_sleep(100); tenths++){
 		pthread_mutex_lock(&net_lock);
 		ports_check();
+		tcp_check();
+		sockets_check();
 		if(tenths % 10 == 0){
 			dhcp_check();
 			link_local_check();
@@ -107,11 +114,14 @@ int main(void){
 		if(size >= sizeof(p.header)){
 			pthread_mutex_lock(&net_lock);
 			handle_message(from, &p, size, cap);
+			sockets_check();
 			pthread_mutex_unlock(&net_lock);
 		}else if(size == 0){
 			if(from.id != CAP_ALL){
 				pthread_mutex_lock(&net_lock);
 				ports_program_gone(from);
+				sockets_program_gone(from);
+				sockets_check();
 				cap_destroy(from); // (its cap is ours to free)
 				pthread_mutex_unlock(&net_lock);
 			}
