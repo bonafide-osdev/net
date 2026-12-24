@@ -55,7 +55,7 @@ static void handle_message(cap_id from, const union packet *p, size_t size, cap_
 		device_recv_packet(from, &p->data);
 		return;
 	}else if(size == sizeof(p->udp_ask) && (p->header.type == NET_UDP_OPEN || p->header.type == NET_UDP_CLOSE
-			|| p->header.type == NET_UDP_RECV)){
+			|| p->header.type == NET_UDP_RECV || p->header.type == NET_UDP_PEEK)){
 		ports_ask(from, &p->udp_ask);
 		return;
 	}else if(size == sizeof(p->udp_ask) && p->header.type == NET_DEVICE_INFO){

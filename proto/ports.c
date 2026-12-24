@@ -113,6 +113,18 @@ void ports_refused(u16 number, u32 their_ip, u16 their_port){
 	}
 }
 
+// Say what the owner would get, but keep it
+static void peek(const struct port *p, u32 uid){
+	const struct packet *first = (p->packets != NULL) ? p->packets : p->refused ? &p->refused_by : NULL;
+	const u32 status = (p->packets != NULL) ? net_udp_ok : p->refused ? net_udp_refused : net_udp_nothing;
+	struct packet from = { 0 };
+	if(first != NULL){
+		from.ip = first->ip;
+		from.port = first->port;
+	}
+	answer(p->owner, NET_UDP_PEEK, uid, status, p->number, &from);
+}
+
 static u16 free_port(void){
 	static u16 last = 0;
 	for(u32 i = 0; i <= 0xFFFF - FIRST_FREE; i++){
@@ -171,8 +183,10 @@ void ports_ask(cap_id from, const net_udp_ask *ask){
 		if(theirs){
 			close_port(p);
 		}
+	}else if(theirs && ask->header.type == NET_UDP_PEEK){
+		peek(p, ask->uid);
 	}else if(!theirs || p->waiting){
-		answer(from, NET_UDP_RECV, ask->uid, theirs ? net_udp_error : net_udp_not_yours, ask->port, NULL);
+		answer(from, ask->header.type, ask->uid, theirs ? net_udp_error : net_udp_not_yours, ask->port, NULL);
 	}else{
 		get_time(&p->until);
 		p->until += ask->wait;
