@@ -36,6 +36,7 @@ typedef struct __attribute__((__packed__)) {
 } net_arp_ip;
 
 // IP - internet protocol (v4)
+#define MAX_IP_HEADER 60 // (with its options)
 #define IP_VER 4
 #define IP_TYPE_ICMP 1
 #define IP_TYPE_TCP 6

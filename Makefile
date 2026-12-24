@@ -1,5 +1,5 @@
 MODULE_NAME = net
-C_CODE = main.c devices.c protocols.c proto/arp.c proto/ip.c proto/icmp.c proto/udp.c proto/ports.c proto/tcp.c proto/sockets.c proto/dhcp.c proto/linklocal.c
+C_CODE = main.c devices.c protocols.c proto/arp.c proto/ip.c proto/parts.c proto/icmp.c proto/udp.c proto/ports.c proto/tcp.c proto/sockets.c proto/dhcp.c proto/linklocal.c
 ASM_CODE =
 CLEAN =
 ALL_TARGETS =

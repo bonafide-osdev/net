@@ -95,6 +95,10 @@ void new_dhcp_packet(size_t id, u32 sip, const void *data, size_t length);
 bool send_ip_packet(size_t id, const void *data, size_t length, u32 dip, u8 proto);
 // (from one of our addresses. If it's to one of them too, ip_check deals with it)
 bool send_ip_from(size_t id, u32 sip, const void *data, size_t length, u32 dip, u8 proto);
+void ip_deliver(size_t id, const net_ip *packet, void *inside, size_t length); // one's here, and it's for us
+// parts.c: some of a packet that was too big. It's delivered once it's all here
+void new_ip_part(size_t id, const net_ip *packet, const void *inside, size_t length);
+void ip_parts_check(void); // (something calls this each second)
 void ip_check(void); // deal with what we've sent to ourselves
 bool is_ours(u32 ip); // is it this computer's address ?
 // Which device to use to get there, and what our address is (it can be NULL). false: there isn't one

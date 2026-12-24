@@ -88,6 +88,7 @@ static void timer(void *param){
 			dhcp_check();
 			link_local_check();
 			arp_check();
+			ip_parts_check();
 		}
 		pthread_mutex_unlock(&net_lock);
 	}

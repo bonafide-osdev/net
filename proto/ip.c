@@ -12,6 +12,8 @@
 #include "../net.h"
 #include "tcp.h"
 
+#define IP_NOT_ONE 0xE0000000 // (from here, they're for groups of computers, or everyone, or aren't used)
+
 u16 onescomp(const void *data, size_t length){
 	const u8 *bytes = data;
 	u32 sum = 0;
@@ -27,7 +29,45 @@ u16 onescomp(const void *data, size_t length){
 	return ~sum;
 }
 
-void new_ip_packet(size_t id, void *data, size_t length){
+void ip_deliver(size_t id, const net_ip *packet, void *inside, size_t length){
+	const u32 sip = ntohl(packet->src), dip = ntohl(packet->dst);
+	const bool only_us = is_ours(dip); // (or it's for everyone, which is only for UDP)
+	switch(packet->proto){
+		case IP_TYPE_ICMP:
+			if(only_us) new_icmp_packet(id, sip, dip, inside, length);
+			break;
+		case IP_TYPE_UDP:
+			new_udp_packet(id, sip, dip, inside, length);
+			break;
+		case IP_TYPE_TCP:
+			if(only_us) new_tcp_packet(id, sip, dip, inside, length);
+			break;
+		default:
+			printf("NET: IP proto %u not known\n", packet->proto);
+			break;
+	}
+}
+
+static bool for_dhcp(const net_ip *packet, const void *inside, size_t length){
+	const net_udp *udp = inside;
+	return packet->proto == IP_TYPE_UDP && length >= sizeof(net_udp) && ntohs(udp->dport) == DHCP_PORT_CLIENT
+		&& (ntohs(packet->FO) & (IP_FO_MORE | IP_FO_OFFSET)) == 0;
+}
+
+// Should we have a packet that came from a network ?
+static bool for_us(size_t id, const net_ip *packet, const void *inside, size_t length){
+	const struct device *d = device_get(id);
+	const u32 sip = ntohl(packet->src), dip = ntohl(packet->dst);
+	if(sip == 0 || sip >= IP_NOT_ONE || is_ours(sip) || dip >> 24 == 127){
+		return false; // (nobody has those, or it's us. They're only pretending)
+	}
+	if(is_ours(dip) || dip == IP_EVERYONE || (d->ip != 0 && (dip == d->broadcast || dip == (d->ip | ~d->netmask)))){
+		return true;
+	}
+	return for_dhcp(packet, inside, length); // (it can be to the address that we're going to have)
+}
+
+static void new_packet(size_t id, void *data, size_t length, bool from_us){
 	const net_ip *packet = data;
 	if(length < sizeof(net_ip) || packet->version != IP_VER){
 		return;
@@ -37,27 +77,20 @@ void new_ip_packet(size_t id, void *data, size_t length){
 		printf("NET: an IP packet is damaged\n");
 		return;
 	}
-	if(ntohs(packet->FO) & (IP_FO_MORE | IP_FO_OFFSET)){
-		printf("NET: message is fragmented, discarding it\n");
-		return;
-	}
-	u32 sip = ntohl(packet->src), dip = ntohl(packet->dst);
 	void *inside = (u8 *)data + header;
 	length = total - header; // (ethernet makes short ones longer)
-	switch(packet->proto){
-		case IP_TYPE_ICMP:
-			new_icmp_packet(id, sip, dip, inside, length);
-			break;
-		case IP_TYPE_UDP:
-			new_udp_packet(id, sip, dip, inside, length);
-			break;
-		case IP_TYPE_TCP:
-			new_tcp_packet(id, sip, dip, inside, length);
-			break;
-		default:
-			printf("NET: IP proto %u not known\n", packet->proto);
-			break;
+	if(!from_us && !for_us(id, packet, inside, length)){
+		return;
 	}
+	if(ntohs(packet->FO) & (IP_FO_MORE | IP_FO_OFFSET)){
+		new_ip_part(id, packet, inside, length);
+	}else{
+		ip_deliver(id, packet, inside, length);
+	}
+}
+
+void new_ip_packet(size_t id, void *data, size_t length){
+	new_packet(id, data, length, false);
 }
 
 bool is_ours(u32 ip){
@@ -101,7 +134,8 @@ bool find_way(u32 ip, size_t *id, u32 *ours){
 	return false;
 }
 
-#define IP_MAX (1500 - sizeof(net_ip)) // the most that fits in one packet
+#define IP_MAX (1500 - sizeof(net_ip)) // the most that fits in one packet (it's a multiple of 8, so parts can be this big)
+#define IP_MOST (0xFFFF - sizeof(net_ip)) // the most that there can be, in parts
 
 // What we've sent to ourselves. (It waits here, so that whoever sent it can finish first)
 #define MAX_LOCAL 64
@@ -134,7 +168,7 @@ void ip_check(void){
 		struct local *l = local;
 		local = l->next;
 		local_count--;
-		new_ip_packet(l->id, l->packet, l->length); // (which can add more)
+		new_packet(l->id, l->packet, l->length, true); // (which can add more)
 		free(l);
 	}
 }
@@ -144,12 +178,8 @@ bool send_ip_packet(size_t id, const void *data, size_t length, u32 dip, u8 prot
 	return d != NULL && send_ip_from(id, d->ip, data, length, dip, proto);
 }
 
-bool send_ip_from(size_t id, u32 sip, const void *data, size_t length, u32 dip, u8 proto){
-	static u16 ident = 0; // (each one's is different)
-	const bool to_us = is_ours(dip);
-	if(length > IP_MAX || (device_get(id) == NULL && !to_us)){
-		return false;
-	}
+// (flags: FO, for this part)
+static bool send_part(size_t id, u32 sip, const void *data, size_t length, u32 dip, u8 proto, u16 ident, u16 flags){
 	net_ip *packet = calloc(1, sizeof(net_ip) + length);
 	if(packet == NULL){
 		return false;
@@ -157,7 +187,8 @@ bool send_ip_from(size_t id, u32 sip, const void *data, size_t length, u32 dip, 
 	packet->version = IP_VER;
 	packet->HL = sizeof(net_ip) / 4;
 	packet->TL = htons(sizeof(net_ip) + length);
-	packet->ident = htons(ident++);
+	packet->ident = htons(ident);
+	packet->FO = htons(flags);
 	packet->TTL = 64; // last a while
 	packet->proto = proto;
 	packet->src = htonl(sip);
@@ -165,7 +196,26 @@ bool send_ip_from(size_t id, u32 sip, const void *data, size_t length, u32 dip, 
 	packet->HC = onescomp(packet, sizeof(net_ip));
 	memcpy(packet + 1, data, length);
 	const size_t total = sizeof(net_ip) + length;
-	bool ok = to_us ? send_local(id, packet, total) : arp_send(id, dip, packet, total);
+	bool ok = is_ours(dip) ? send_local(id, packet, total) : arp_send(id, dip, packet, total);
 	free(packet);
 	return ok;
+}
+
+bool send_ip_from(size_t id, u32 sip, const void *data, size_t length, u32 dip, u8 proto){
+	static u16 ident = 0; // (each one's is different)
+	const bool to_us = is_ours(dip);
+	if(length > IP_MOST || (device_get(id) == NULL && !to_us)){
+		return false;
+	}
+	ident++;
+	if(to_us || length <= IP_MAX){
+		return send_part(id, sip, data, length, dip, proto, ident, 0);
+	}
+	for(size_t at = 0; at < length; at += IP_MAX){
+		const bool more = (length - at > IP_MAX);
+		if(!send_part(id, sip, (const u8 *)data + at, more ? IP_MAX : length - at, dip, proto, ident, (more ? IP_FO_MORE : 0) | at / 8)){
+			return false;
+		}
+	}
+	return true;
 }
