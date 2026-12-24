@@ -933,6 +933,35 @@ void new_tcp_packet(size_t id, u32 sip, u32 dip, void *data, size_t length){
 	}
 }
 
+// There's a network on the way that this doesn't fit on, so send less at once
+static void too_big(struct tcp *t, u32 mtu){
+	const u32 least = 576 - sizeof(net_ip) - sizeof(net_tcp); // (which any has room for. Those can be split up too)
+	const u32 headers = sizeof(net_ip) + sizeof(net_tcp);
+	const u32 mss = (mtu < headers + least) ? least : mtu - headers;
+	if(t->state < established || t->state >= time_wait || mss >= t->mss){
+		return;
+	}
+	t->mss = mss;
+	t->timing = false;
+	t->recovering = false;
+	t->same = 0;
+	t->nxt = t->una; // (none of the big ones got there)
+	t->resend = 0;
+	output(t);
+}
+
+void tcp_not_delivered(u32 our_ip, u16 our_port, u32 their_ip, u16 their_port, u32 seq, u8 code, u32 mtu){
+	struct tcp *t = find(our_ip, our_port, their_ip, their_port);
+	if(t == NULL || after(seq, t->una) < 0 || after(seq, t->max_sent) >= 0){
+		return; // (someone who can't see our packets would have to guess it)
+	}
+	if(code == ICMP_TOO_BIG){
+		too_big(t, mtu);
+	}else if(t->state == syn_sent){
+		failed(t, (code == ICMP_NO_PORT || code == ICMP_NO_PROTOCOL) ? tcp_refused : tcp_unreachable);
+	} // (once it's open, it could be mended before we give up)
+}
+
 // ---- time
 
 // They haven't said that they've had what we sent

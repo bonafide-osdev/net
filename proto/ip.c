@@ -37,13 +37,15 @@ void ip_deliver(size_t id, const net_ip *packet, void *inside, size_t length){
 			if(only_us) new_icmp_packet(id, sip, dip, inside, length);
 			break;
 		case IP_TYPE_UDP:
-			new_udp_packet(id, sip, dip, inside, length);
+			if(!new_udp_packet(id, sip, dip, inside, length) && only_us){
+				icmp_send_unreachable(id, packet, inside, length, ICMP_NO_PORT);
+			}
 			break;
 		case IP_TYPE_TCP:
 			if(only_us) new_tcp_packet(id, sip, dip, inside, length);
 			break;
 		default:
-			printf("NET: IP proto %u not known\n", packet->proto);
+			if(only_us) icmp_send_unreachable(id, packet, inside, length, ICMP_NO_PROTOCOL);
 			break;
 	}
 }
@@ -136,6 +138,7 @@ bool find_way(u32 ip, size_t *id, u32 *ours){
 
 #define IP_MAX (1500 - sizeof(net_ip)) // the most that fits in one packet (it's a multiple of 8, so parts can be this big)
 #define IP_MOST (0xFFFF - sizeof(net_ip)) // the most that there can be, in parts
+#define IP_ALWAYS (576 - sizeof(net_ip)) // (any network has to be able to have this much)
 
 // What we've sent to ourselves. (It waits here, so that whoever sent it can finish first)
 #define MAX_LOCAL 64
@@ -209,7 +212,9 @@ bool send_ip_from(size_t id, u32 sip, const void *data, size_t length, u32 dip, 
 	}
 	ident++;
 	if(to_us || length <= IP_MAX){
-		return send_part(id, sip, data, length, dip, proto, ident, 0);
+		// (TCP finds out how much fits on the way, by not letting its packets be split up)
+		const u16 flags = (proto == IP_TYPE_TCP && length > IP_ALWAYS) ? IP_FO_WHOLE : 0;
+		return send_part(id, sip, data, length, dip, proto, ident, flags);
 	}
 	for(size_t at = 0; at < length; at += IP_MAX){
 		const bool more = (length - at > IP_MAX);

@@ -56,18 +56,37 @@ typedef struct __attribute__((__packed__)) {
 	u32 dst;
 } net_ip;
 
+#define IP_FO_WHOLE 0x4000 // it can't be split up on the way
 #define IP_FO_MORE 0x2000 // there are more parts
 #define IP_FO_OFFSET 0x1FFF
 
 // ICMP - internet control message protocol
 #define ICMP_ECHO_REPLY 0
+#define ICMP_UNREACHABLE 3
 #define ICMP_ECHO 8
+
+// Why it's unreachable
+#define ICMP_NO_NETWORK 0
+#define ICMP_NO_HOST 1
+#define ICMP_NO_PROTOCOL 2
+#define ICMP_NO_PORT 3
+#define ICMP_TOO_BIG 4 // (and it can't be split up)
 
 typedef struct __attribute__((__packed__)) {
 	u8 type;
 	u8 code;
 	u16 checksum;
 } net_icmp;
+
+// (ICMP_UNREACHABLE) the start of the packet comes after this: its header, and at least 8 bytes
+#define ICMP_ERROR_DATA 8
+typedef struct __attribute__((__packed__)) {
+	u8 type;
+	u8 code;
+	u16 checksum;
+	u16 unused;
+	u16 mtu; // (ICMP_TOO_BIG) what would fit (0: they don't say)
+} net_icmp_error;
 
 // UDP - user datagram protocol
 typedef struct __attribute__((__packed__)) {

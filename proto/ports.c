@@ -34,6 +34,8 @@ struct port {
 	bool waiting; // is the owner waiting for a packet ?
 	u32 uid; // what it calls that
 	u64 until; // and when to stop
+	bool refused; // did it send something to a port that nobody has ?
+	struct packet refused_by; // (which was this one)
 };
 
 static struct port *ports = NULL;
@@ -89,6 +91,25 @@ static void give(struct port *p){
 		p->kept -= sizeof(*packet) + packet->length;
 		answer(p->owner, NET_UDP_RECV, p->uid, net_udp_ok, p->number, packet);
 		free(packet);
+	}
+}
+
+// The same, for something that was refused
+static void give_refused(struct port *p){
+	if(p->waiting && p->refused){
+		p->waiting = false;
+		p->refused = false;
+		answer(p->owner, NET_UDP_RECV, p->uid, net_udp_refused, p->number, &p->refused_by);
+	}
+}
+
+void ports_refused(u16 number, u32 their_ip, u16 their_port){
+	struct port *p = find(number);
+	if(p != NULL){
+		p->refused = true;
+		p->refused_by.ip = their_ip;
+		p->refused_by.port = their_port;
+		give_refused(p);
 	}
 }
 
@@ -158,6 +179,7 @@ void ports_ask(cap_id from, const net_udp_ask *ask){
 		p->uid = ask->uid;
 		p->waiting = true;
 		give(p);
+		give_refused(p);
 		if(p->waiting && ask->wait == 0){
 			ports_check();
 		}
@@ -183,8 +205,9 @@ void ports_send(cap_id from, const net_udp_data *nud){
 	}else if(nud->length > NET_UDP_MAX || nud->their_port == 0 || nud->their_port > 0xFFFF){
 		status = net_udp_error;
 	}else if(is_ours(nud->their_ip)){
-		// (if nothing has that port, it's lost, as it would be on another computer)
-		ports_new_packet(nud->their_ip, nud->port, nud->their_port, nud->data, nud->length);
+		if(!ports_new_packet(nud->their_ip, nud->port, nud->their_port, nud->data, nud->length)){
+			ports_refused(nud->port, nud->their_ip, nud->their_port);
+		}
 	}else if(nud->their_ip == IP_EVERYONE){
 		status = send_everyone(nud) ? net_udp_ok : net_udp_no_way;
 	}else if(!find_way(nud->their_ip, &id, NULL)){

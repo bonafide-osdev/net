@@ -23,28 +23,22 @@ static bool checksum_ok(u32 sip, u32 dip, const net_udp *udp, size_t size){
 	return ok;
 }
 
-void new_udp_packet(size_t id, u32 sip, u32 dip, void *data, size_t length){
+bool new_udp_packet(size_t id, u32 sip, u32 dip, void *data, size_t length){
 	const net_udp *udp = data;
 	if(length < sizeof(net_udp) || ntohs(udp->length) < sizeof(net_udp) || ntohs(udp->length) > length){
 		printf("NET: UDP length mismatch\n");
-		return;
+		return true;
 	}
 	length = ntohs(udp->length) - sizeof(net_udp);
 	if(udp->checksum != 0 && !checksum_ok(sip, dip, udp, sizeof(net_udp) + length)){
 		printf("NET: a UDP packet is damaged\n");
-		return;
+		return true;
 	}
-	switch(ntohs(udp->dport)){
-		case DHCP_PORT_CLIENT:
-			new_dhcp_packet(id, sip, udp + 1, length);
-			break;
-		default:
-			if(ports_new_packet(sip, ntohs(udp->sport), ntohs(udp->dport), udp + 1, length)){
-				break;
-			}
-			printf("NET: nobody has UDP port %u (%u bytes for 0x%x, from 0x%x)\n", ntohs(udp->dport), (unsigned)length, (unsigned)dip, (unsigned)sip);
-			break;
+	if(ntohs(udp->dport) == DHCP_PORT_CLIENT){
+		new_dhcp_packet(id, sip, udp + 1, length);
+		return true;
 	}
+	return ports_new_packet(sip, ntohs(udp->sport), ntohs(udp->dport), udp + 1, length);
 }
 
 bool udp_send_mesg(size_t id, const void *data, size_t length, u32 dip, u16 dport, u16 sport){

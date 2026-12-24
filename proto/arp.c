@@ -192,8 +192,10 @@ void arp_check(void){
 	for(size_t i = 0; i < MAX_WAITING; i++){
 		struct waiting *w = &waiting[i];
 		if(w->packet != NULL && ++w->asked > MAX_ASKED){
-			free(w->packet);
-			w->packet = NULL;
+			void *packet = w->packet;
+			w->packet = NULL; // (what's told could send another)
+			ip_not_delivered(packet, w->length, ICMP_NO_HOST, 0);
+			free(packet);
 		}
 	}
 }

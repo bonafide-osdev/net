@@ -114,6 +114,7 @@ static u32 why(const struct tcp *t){
 		case tcp_opening: return net_tcp_nothing;
 		case tcp_open: return net_tcp_ok;
 		case tcp_refused: return net_tcp_refused;
+		case tcp_unreachable: return net_tcp_unreachable;
 		case tcp_reset: return net_tcp_reset;
 		case tcp_lost: return net_tcp_lost;
 	}

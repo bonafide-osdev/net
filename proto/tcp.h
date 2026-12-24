@@ -16,6 +16,7 @@ typedef enum {
 	tcp_opening, // they haven't answered yet
 	tcp_open,
 	tcp_refused, // the rest are why it's over. There's nobody there
+	tcp_unreachable, // there's no way to get there
 	tcp_reset, // they gave up on it
 	tcp_lost, // they didn't answer for too long
 } tcp_status;
@@ -43,6 +44,8 @@ void tcp_finish(struct tcp *t); // we won't write any more
 void tcp_close(struct tcp *t); // and nobody wants it. (What's been written still gets there, if it can)
 
 void tcp_check(void); // do what it's time for. (Something calls this ten times a second)
+// Something that we sent didn't get there. (code is ICMP's)
+void tcp_not_delivered(u32 our_ip, u16 our_port, u32 their_ip, u16 their_port, u32 seq, u8 code, u32 mtu);
 void new_tcp_packet(size_t id, u32 sip, u32 dip, void *data, size_t length);
 
 // (sockets.c) something has happened to one of these
