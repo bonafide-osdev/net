@@ -112,6 +112,7 @@ int main(void){
 			if(from.id != CAP_ALL){
 				pthread_mutex_lock(&net_lock);
 				ports_program_gone(from);
+				cap_destroy(from); // (its cap is ours to free)
 				pthread_mutex_unlock(&net_lock);
 			}
 			yield(); // (NPM's doesn't wait)
