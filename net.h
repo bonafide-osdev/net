@@ -10,6 +10,7 @@
 #include "sys/cap.h"
 #include "net/net.h"
 #include "net/udp.h"
+#include "net/ping.h"
 #include "net/tcp.h"
 
 #include "structs.h"
@@ -87,7 +88,7 @@ bool protocol_send_packet(size_t id, const void *data, size_t length, const u8 m
 // IP addresses are numbers: not as they are in packets)
 void new_arp_packet(size_t id, const void *data, size_t length);
 void new_ip_packet(size_t id, void *data, size_t length);
-void new_icmp_packet(size_t id, u32 sip, u32 dip, void *data, size_t length);
+void new_icmp_packet(size_t id, u32 sip, u32 dip, u32 ttl, void *data, size_t length);
 bool new_udp_packet(size_t id, u32 sip, u32 dip, void *data, size_t length); // (false: nobody has that port)
 void new_dhcp_packet(size_t id, u32 sip, const void *data, size_t length);
 
@@ -128,6 +129,13 @@ bool ports_new_packet(u32 sip, u16 sport, u16 dport, const void *data, size_t le
 void ports_refused(u16 number, u32 their_ip, u16 their_port); // nobody has the port that one sent to
 void ports_check(void); // has anyone waited for long enough ?
 void ports_program_gone(cap_id program);
+
+// pings.c: programs' pings
+void pings_ask(cap_id from, const net_ping_ask *ask);
+void ping_answered(u32 sip, u32 ttl, const net_echo *echo, size_t length);
+void ping_not_delivered(u32 ip, const net_echo *echo); // one of ours can't get to this address
+void pings_check(void);
+void pings_program_gone(cap_id program);
 
 // sockets.c: programs' TCP connections. (Each has a cap of its own)
 void sockets_message(cap_id from, const net_tcp_message *m);

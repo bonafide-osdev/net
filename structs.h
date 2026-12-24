@@ -78,6 +78,16 @@ typedef struct __attribute__((__packed__)) {
 	u16 checksum;
 } net_icmp;
 
+// (ICMP_ECHO and ICMP_ECHO_REPLY)
+typedef struct __attribute__((__packed__)) {
+	u8 type;
+	u8 code;
+	u16 checksum;
+	u16 ident; // the answer has the same ones
+	u16 number;
+	u8 data[]; // (and the same as this)
+} net_echo;
+
 // (ICMP_UNREACHABLE) the start of the packet comes after this: its header, and at least 8 bytes
 #define ICMP_ERROR_DATA 8
 typedef struct __attribute__((__packed__)) {

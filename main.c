@@ -32,6 +32,7 @@ union packet {
 	net_udp_ask udp_ask;
 	net_udp_data udp_data;
 	net_tcp_message tcp;
+	net_ping_ask ping;
 	u8 space[sizeof(net_udp_data) + NET_UDP_MAX]; // (the biggest)
 };
 
@@ -63,6 +64,9 @@ static void handle_message(cap_id from, const union packet *p, size_t size, cap_
 	}else if(size >= sizeof(p->udp_data) && p->header.type == NET_UDP_SEND && p->udp_data.length == size - sizeof(p->udp_data)){
 		ports_send(from, &p->udp_data);
 		return;
+	}else if(size == sizeof(p->ping) && p->header.type == NET_PING){
+		pings_ask(from, &p->ping);
+		return;
 	}else if(size >= sizeof(p->tcp) && p->header.type == NET_TCP && p->header.data_length == size - sizeof(net_packet)){
 		sockets_message(from, &p->tcp);
 		return;
@@ -82,6 +86,7 @@ static void timer(void *param){
 	for(u32 tenths = 0; thread_sleep(100); tenths++){
 		pthread_mutex_lock(&net_lock);
 		ports_check();
+		pings_check();
 		tcp_check();
 		sockets_check();
 		if(tenths % 10 == 0){
@@ -122,6 +127,7 @@ int main(void){
 			if(from.id != CAP_ALL){
 				pthread_mutex_lock(&net_lock);
 				ports_program_gone(from);
+				pings_program_gone(from);
 				sockets_program_gone(from);
 				sockets_check();
 				cap_destroy(from); // (its cap is ours to free)

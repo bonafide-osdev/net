@@ -34,7 +34,7 @@ void ip_deliver(size_t id, const net_ip *packet, void *inside, size_t length){
 	const bool only_us = is_ours(dip); // (or it's for everyone, which is only for UDP)
 	switch(packet->proto){
 		case IP_TYPE_ICMP:
-			if(only_us) new_icmp_packet(id, sip, dip, inside, length);
+			if(only_us) new_icmp_packet(id, sip, dip, packet->TTL, inside, length);
 			break;
 		case IP_TYPE_UDP:
 			if(!new_udp_packet(id, sip, dip, inside, length) && only_us){

@@ -32,10 +32,13 @@ void ip_not_delivered(const net_ip *packet, size_t length, u8 code, u32 mtu){
 	}else if(packet->proto == IP_TYPE_UDP && code == ICMP_NO_PORT){
 		const net_udp *udp = inside;
 		ports_refused(ntohs(udp->sport), theirs, ntohs(udp->dport));
+	}else if(packet->proto == IP_TYPE_ICMP){
+		const net_echo *echo = inside;
+		if(echo->type == ICMP_ECHO) ping_not_delivered(theirs, echo);
 	}
 }
 
-void new_icmp_packet(size_t id, u32 sip, u32 dip, void *data, size_t length){
+void new_icmp_packet(size_t id, u32 sip, u32 dip, u32 ttl, void *data, size_t length){
 	net_icmp *ni = data;
 	if(length < sizeof(net_icmp) || onescomp(data, length) != 0){
 		printf("NET: an ICMP packet is damaged\n");
@@ -44,6 +47,9 @@ void new_icmp_packet(size_t id, u32 sip, u32 dip, void *data, size_t length){
 	if(ni->type == ICMP_UNREACHABLE && length >= sizeof(net_icmp_error) + sizeof(net_ip)){
 		const net_icmp_error *e = data;
 		ip_not_delivered((const net_ip *)(e + 1), length - sizeof(net_icmp_error), e->code, (e->code == ICMP_TOO_BIG) ? ntohs(e->mtu) : 0);
+	}
+	if(ni->type == ICMP_ECHO_REPLY && length >= sizeof(net_echo)){
+		ping_answered(sip, ttl, data, length);
 	}
 	if(ni->type != ICMP_ECHO){
 		return;
