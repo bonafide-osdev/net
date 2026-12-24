@@ -142,12 +142,15 @@ static u32 what_is_ready(const struct socket *s){
 // Give the program a new cap, for someone who's connected
 static u32 accept(struct socket *s, const net_tcp_message *m){
 	cap_id caps[2];
-	if(!create_cap(s->cap, caps)){
+	// (both ends are ours at first. If the program made one, we could have to wait: it can be on another
+	// machine, which nothing can talk to while we do)
+	if(!create_cap((cap_id){ 0 }, caps)){
 		return net_tcp_error;
 	}
 	struct socket *new = add(caps[0]);
 	if(new == NULL){
 		cap_destroy(caps[0]);
+		cap_destroy(caps[1]);
 		return net_tcp_error;
 	}
 	new->tcp = tcp_accept(s->tcp, new);
@@ -157,13 +160,13 @@ static u32 accept(struct socket *s, const net_tcp_message *m){
 		.uid = m->uid,
 		.what = m->what,
 		.status = net_tcp_ok,
-		.cap = caps[1],
 	};
 	tcp_addresses(new->tcp, &r.m.our_ip, &r.m.ip, &port);
 	r.m.port = port;
 	r.m.our_port = tcp_our_port(new->tcp);
-	if(!ipc_reply(s->cap, &r, sizeof(net_tcp_message), NULL, 0)){
+	if(!ipc_reply(s->cap, &r, sizeof(net_tcp_message), &caps[1], 1)){
 		printf("NET: couldn't answer a program\n");
+		cap_destroy(caps[1]);
 	}
 	return 0; // (that's the answer)
 }
