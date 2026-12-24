@@ -76,6 +76,10 @@ static void arp_update(size_t id, u32 ip, const u8 mac[6]){
 
 static bool send_arp(size_t id, u16 op, const u8 mac[6], u32 ip);
 
+bool arp_probe(size_t id, u32 ip){
+	return send_arp(id, ARP_OP_REQ, NULL, ip); // (from nobody, if we don't have an address yet)
+}
+
 void new_arp_packet(size_t id, const void *data, size_t length){
 	const net_arp_ip *packet = data;
 	if(length < sizeof(net_arp_ip) || ntohs(packet->hard_type) != 1 || ntohs(packet->prot_type) != IP_PACKET
@@ -87,8 +91,14 @@ void new_arp_packet(size_t id, const void *data, size_t length){
 		printf("NET: didnt get what the arp packet (op = %x) was for\n", op);
 		return;
 	}
-	arp_update(id, ntohl(packet->ip_sender), packet->enet_sender);
 	const struct device *d = device_get(id);
+	if(memcmp(packet->enet_sender, d->mac, sizeof(d->mac)) == 0){
+		return; // (it's what we said)
+	}
+	const u32 sender = ntohl(packet->ip_sender);
+	// (or they might be about to use the one that we might)
+	link_local_taken(id, (sender != 0 || d->link_local) ? sender : ntohl(packet->ip_target));
+	arp_update(id, sender, packet->enet_sender);
 	if(op == ARP_OP_REQ && d->ip != 0 && ntohl(packet->ip_target) == d->ip){
 		send_arp(id, ARP_OP_REPLY, packet->enet_sender, ntohl(packet->ip_sender));
 	}

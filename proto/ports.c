@@ -70,6 +70,16 @@ static void answer(cap_id to, u32 type, u32 uid, u32 status, u16 port, const str
 	}
 }
 
+void ports_answer(cap_id to, u32 type, u32 uid, u32 status, const void *data, size_t length){
+	static struct {
+		struct packet packet;
+		u8 space[NET_UDP_MAX];
+	} p;
+	p.packet = (struct packet){ .length = length };
+	memcpy(p.packet.data, data, length);
+	answer(to, type, uid, status, 0, &p.packet);
+}
+
 // Give the owner the oldest packet, if it's waiting for one
 static void give(struct port *p){
 	struct packet *packet = p->packets;
@@ -172,7 +182,7 @@ static bool is_ours(u32 ip){
 static bool find_way(u32 ip, size_t *id){
 	const struct device *d;
 	for(size_t i = 0; (d = device_get(i)) != NULL; i++){
-		if(d->ip != 0 && (ip == IP_EVERYONE || ((ip ^ d->ip) & d->netmask) == 0)){
+		if(d->ip != 0 && ((ip ^ d->ip) & d->netmask) == 0){
 			*id = i;
 			return true;
 		}
@@ -186,6 +196,16 @@ static bool find_way(u32 ip, size_t *id){
 	return false;
 }
 
+// Send it on all of the networks that there are. false: there aren't any
+static bool send_everyone(const net_udp_data *nud){
+	const struct device *d;
+	bool sent = false;
+	for(size_t i = 0; (d = device_get(i)) != NULL; i++){
+		sent = (d->ip != 0 && udp_send_mesg(i, nud->data, nud->length, IP_EVERYONE, nud->their_port, nud->port)) || sent;
+	}
+	return sent;
+}
+
 void ports_send(cap_id from, const net_udp_data *nud){
 	const struct port *p = (nud->port <= 0xFFFF) ? find(nud->port) : NULL;
 	u32 status = net_udp_ok;
@@ -197,6 +217,8 @@ void ports_send(cap_id from, const net_udp_data *nud){
 	}else if(is_ours(nud->their_ip)){
 		// (if nothing has that port, it's lost, as it would be on another computer)
 		ports_new_packet(nud->their_ip, nud->port, nud->their_port, nud->data, nud->length);
+	}else if(nud->their_ip == IP_EVERYONE){
+		status = send_everyone(nud) ? net_udp_ok : net_udp_no_way;
 	}else if(!find_way(nud->their_ip, &id)){
 		status = net_udp_no_way;
 	}else if(!udp_send_mesg(id, nud->data, nud->length, nud->their_ip, nud->their_port, nud->port)){

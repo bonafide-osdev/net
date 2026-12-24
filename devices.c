@@ -68,3 +68,19 @@ void device_recv_packet(cap_id from, const net_data *nd){
 	}
 	protocol_new_packet(nd->id - 1, (void *)nd->data, nd->length);
 }
+
+void device_ask(cap_id from, const net_udp_ask *ask){
+	const struct device *d = device_get(ask->port);
+	net_device_info info = { 0 };
+	if(d != NULL){
+		info = (net_device_info){
+			.ip = d->ip,
+			.netmask = d->netmask,
+			.gateway = d->gateway,
+			.dns = d->dns,
+			.link_local = d->link_local,
+		};
+		memcpy(info.mac, d->mac, sizeof(info.mac));
+	}
+	ports_answer(from, NET_DEVICE_INFO, ask->uid, (d != NULL) ? net_udp_ok : net_udp_nothing, &info, sizeof(info));
+}

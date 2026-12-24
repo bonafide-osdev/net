@@ -25,10 +25,14 @@ static u64 now(void){
 
 // Send a server a message, with these options. (All of them: IP_EVERYONE)
 static bool send_message(size_t id, u32 server, const u8 *options, size_t length){
-	const struct device *d = device_get(id);
+	struct device *d = device_get(id);
+	const u32 ip = d->ip;
 	net_dhcp *nd = calloc(1, sizeof(net_dhcp) + length);
 	if(nd == NULL){
 		return false;
+	}
+	if(d->link_local){
+		d->ip = 0; // (a server doesn't want to know about that one)
 	}
 	nd->op_code = DHCP_OP_REQ;
 	nd->ht = 1; // ethernet
@@ -41,6 +45,7 @@ static bool send_message(size_t id, u32 server, const u8 *options, size_t length
 	nd->cookie = htonl(DHCP_COOKIE);
 	memcpy(nd->options, options, length);
 	bool ok = udp_send_mesg(id, nd, sizeof(net_dhcp) + length, server, DHCP_PORT_SERVER, DHCP_PORT_CLIENT);
+	d->ip = ip;
 	free(nd);
 	return ok;
 }
@@ -88,7 +93,9 @@ static bool ask(size_t id, dhcp_state state){
 bool dhcp_start(size_t id){
 	struct device *d = device_get(id);
 	memset(&d->dhcp, 0, sizeof(d->dhcp));
-	d->ip = d->netmask = d->gateway = d->broadcast = d->dns = 0;
+	if(!d->link_local){
+		d->ip = d->netmask = d->gateway = d->broadcast = d->dns = 0;
+	}
 	d->dhcp.ident = (u32)now() ^ (d->mac[3] << 24 | d->mac[4] << 16 | d->mac[5] << 8 | id); // (different to everyone else's)
 	printf("NET: looking for a DHCP server, for device %u\n", (unsigned)id + 1);
 	return ask(id, dhcp_sent_discover);
@@ -99,7 +106,7 @@ void dhcp_check(void){
 	for(size_t id = 0; (d = device_get(id)) != NULL; id++){
 		struct dhcp_status *dhcp = &device_get(id)->dhcp;
 		const u64 time = now();
-		if(d->ip != 0 && time >= dhcp->lease){
+		if(d->ip != 0 && !d->link_local && time >= dhcp->lease){
 			printf("NET: device %u can't use its address any more\n", (unsigned)id + 1);
 			dhcp_start(id);
 		}else if(dhcp->state == dhcp_do_ok && time >= dhcp->renew){
@@ -210,6 +217,7 @@ static void got_ack(size_t id, u32 ip, const struct answer *a){
 	const u64 lease = (a->lease != 0) ? a->lease : FOREVER;
 	const u64 rebind = (a->rebind != 0 && a->rebind < lease) ? a->rebind : lease * 7 / 8;
 	const u64 renew = (a->renew != 0 && a->renew < rebind) ? a->renew : ((lease / 2 < rebind) ? lease / 2 : rebind);
+	d->link_local = false;
 	d->ip = d->dhcp.ip = ip;
 	d->dhcp.server = a->server;
 	d->netmask = a->netmask;

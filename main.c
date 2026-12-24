@@ -55,6 +55,9 @@ static void handle_message(cap_id from, const union packet *p, size_t size, cap_
 			|| p->header.type == NET_UDP_RECV)){
 		ports_ask(from, &p->udp_ask);
 		return;
+	}else if(size == sizeof(p->udp_ask) && p->header.type == NET_DEVICE_INFO){
+		device_ask(from, &p->udp_ask);
+		return;
 	}else if(size >= sizeof(p->udp_data) && p->header.type == NET_UDP_SEND && p->udp_data.length == size - sizeof(p->udp_data)){
 		ports_send(from, &p->udp_data);
 		return;
@@ -76,6 +79,7 @@ static void timer(void *param){
 		ports_check();
 		if(tenths % 10 == 0){
 			dhcp_check();
+			link_local_check();
 		}
 		pthread_mutex_unlock(&net_lock);
 	}

@@ -63,6 +63,12 @@ struct device {
 	u32 broadcast;
 	u32 dns;
 	struct dhcp_status dhcp;
+	bool link_local; // is it one that we chose, as there's no DHCP server ?
+	struct { // (that one, or what it might be)
+		u32 ip;
+		u32 probes; // how many times have we asked if someone has it ?
+		u32 tries; // how many did someone have ?
+	} local;
 };
 
 bool device_add(cap_id driver, u32 drivid, const u8 mac[6]);
@@ -91,10 +97,17 @@ bool udp_send_mesg(size_t id, const void *data, size_t length, u32 dip, u16 dpor
 // Send an IP packet to whoever has this address (or to the gateway). If we don't know who that
 // is, it's kept until they say
 bool arp_send(size_t id, u32 ip, const void *packet, size_t length);
+// Ask who has an address, that we might use or do
+bool arp_probe(size_t id, u32 ip);
+
+// Tell a program about one of the devices
+void device_ask(cap_id from, const net_udp_ask *ask);
 
 // ports.c: the UDP ports that programs have
 void ports_ask(cap_id from, const net_udp_ask *ask); // open one, close it, or wait for a packet
 void ports_send(cap_id from, const net_udp_data *nud);
+// Answer a program that asked us something, with this data (if there is any)
+void ports_answer(cap_id to, u32 type, u32 uid, u32 status, const void *data, size_t length);
 bool ports_new_packet(u32 sip, u16 sport, u16 dport, const void *data, size_t length); // (false: nobody has it)
 void ports_check(void); // has anyone waited for long enough ?
 void ports_program_gone(cap_id program);
@@ -103,6 +116,10 @@ void ports_program_gone(cap_id program);
 bool dhcp_start(size_t id);
 // Do what it's time for, for all of them. (Something calls this each second)
 void dhcp_check(void);
+
+// Give devices an address if there's no DHCP server. (The same)
+void link_local_check(void);
+void link_local_taken(size_t id, u32 ip); // another computer has this address
 
 #define IP_EVERYONE 0xFFFFFFFF // (on the local network)
 
