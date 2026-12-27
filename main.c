@@ -29,6 +29,7 @@
 union packet {
 	net_packet header; // (devmgr's is the same)
 	devmgr_find_class found;
+	devmgr_driver_lost lost;
 	net_ident ident;
 	net_data data;
 	net_udp_ask udp_ask;
@@ -83,9 +84,16 @@ static void handle_message(cap_id from, const union packet *p, size_t size, cap_
 		if(size == sizeof(p->found) && p->header.type == DEVMGR_ENGINE_FIND_CLASS && cap.id != 0){
 			// The driver knows, and will say what it has. There could be more
 			printf("NET: found a driver, cap = 0x%x\n", (unsigned)cap.id);
+			if(!devmgr_remember_driver(cap, p->found.driver)){
+				printf("NET: no memory\n");
+			}
 			if(!devmgr_want_class("Networking")){
 				printf("NET: couldn't talk to devmgr\n");
 			}
+			return;
+		}
+		if(size == sizeof(p->lost) && p->header.type == DEVMGR_DRIVER_LOST){
+			device_driver_lost(p->lost.driver);
 			return;
 		}
 	}else if(size == sizeof(p->ident) && p->header.type == NET_IDENT_DEVICE){
@@ -178,6 +186,7 @@ int main(void){
 		}else if(size == 0){
 			if(from.id != CAP_ALL){
 				pthread_mutex_lock(&net_lock);
+				device_driver_gone(from);
 				setter_gone(from);
 				ports_program_gone(from);
 				pings_program_gone(from);

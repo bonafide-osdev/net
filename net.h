@@ -55,7 +55,9 @@ struct dhcp_status {
 };
 
 struct device {
-	cap_id cap; // to talk to its driver
+	cap_id cap; // to talk to its driver (CAP_ALL: that has ended, and could be back)
+	u32 driver_id; // devmgr's id for that
+	bool lost; // it won't be back
 	u32 drivid; // the driver's id for it
 	u8 mac[6];
 	// (these are all 0 until it has an address)
@@ -76,6 +78,8 @@ struct device {
 };
 
 bool device_add(cap_id driver, u32 drivid, const u8 mac[6]);
+void device_driver_gone(cap_id driver);
+void device_driver_lost(u32 driver_id);
 struct device *device_get(size_t id);
 // A packet has come in
 void device_recv_packet(cap_id from, const net_data *nd);

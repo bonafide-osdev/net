@@ -7,6 +7,7 @@
 #include "string.h"
 #include "sys/os.h"
 #include "extra/diag.h"
+#include "devmgr/devmgr.h"
 
 #include "net.h"
 
@@ -17,7 +18,30 @@ struct device *device_get(size_t id){
 	return (id < device_count) ? devices[id] : NULL;
 }
 
+static bool tell_driver(size_t id){
+	const struct device *d = devices[id];
+	net_ident ni = {
+		.header = { NET_IDENT_DEVICE, sizeof(ni) - sizeof(net_packet) },
+		.netid = id + 1,
+		.drivid = d->drivid,
+	};
+	memcpy(ni.mac, d->mac, sizeof(ni.mac));
+	return ipc_reply(d->cap, &ni, sizeof(ni), NULL, 0);
+}
+
 bool device_add(cap_id driver, u32 drivid, const u8 mac[6]){
+	const u32 driver_id = devmgr_driver_id(driver);
+	for(size_t i = 0; i < device_count; i++){
+		struct device *old = devices[i];
+		if(old->cap.id == CAP_ALL && old->driver_id == driver_id && memcmp(old->mac, mac, sizeof(old->mac)) == 0){
+			// (it's on the same network, so it has the same address)
+			printf("NET: device %u is back\n", (unsigned)i + 1);
+			old->cap = driver;
+			old->drivid = drivid;
+			old->lost = false;
+			return tell_driver(i);
+		}
+	}
 	struct device *d = calloc(1, sizeof(struct device));
 	struct device **t = realloc(devices, sizeof(struct device *) * (device_count + 1));
 	if(t != NULL){
@@ -28,23 +52,37 @@ bool device_add(cap_id driver, u32 drivid, const u8 mac[6]){
 		return false;
 	}
 	d->cap = driver;
+	d->driver_id = driver_id;
 	d->drivid = drivid;
 	memcpy(d->mac, mac, sizeof(d->mac));
 	devices[device_count++] = d;
 	printf("NET: added device %u with mac %02x:%02x:%02x:%02x:%02x:%02x\n", (unsigned)device_count, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
-	net_ident ni = {
-		.header = { NET_IDENT_DEVICE, sizeof(ni) - sizeof(net_packet) },
-		.netid = device_count,
-		.drivid = drivid,
-	};
-	memcpy(ni.mac, mac, sizeof(ni.mac));
-	return ipc_reply(driver, &ni, sizeof(ni), NULL, 0) && dhcp_start(device_count - 1);
+	return tell_driver(device_count - 1) && dhcp_start(device_count - 1);
+}
+
+void device_driver_gone(cap_id driver){
+	for(size_t i = 0; i < device_count; i++){
+		if(devices[i]->cap.id == driver.id){
+			printf("NET: device %u is waiting for its driver\n", (unsigned)i + 1);
+			devices[i]->cap.id = CAP_ALL;
+		}
+	}
+	devmgr_forget_driver(driver);
+}
+
+void device_driver_lost(u32 driver_id){
+	for(size_t i = 0; i < device_count; i++){
+		devices[i]->lost = devices[i]->lost || devices[i]->driver_id == driver_id;
+	}
 }
 
 bool device_send_packet(size_t id, const void *data, size_t length){
 	const struct device *d = device_get(id);
-	if(d == NULL || length > NET_MAX_PACKET){
+	if(d == NULL || d->lost || length > NET_MAX_PACKET){
 		return false;
+	}
+	if(d->cap.id == CAP_ALL){
+		return true; // (it's lost, as one can be anywhere. Whoever needs an answer sends it again)
 	}
 	net_data *nd = malloc(sizeof(net_data) + length);
 	if(nd == NULL){
