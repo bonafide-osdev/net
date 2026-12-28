@@ -41,38 +41,48 @@ union packet {
 	u8 space[sizeof(net_udp_data) + NET_UDP_MAX]; // (the biggest)
 };
 
-// The programs that are allowed to set addresses, by their caps
-struct setter {
-	struct setter *next;
+// Users' programs, by their caps
+struct client {
+	struct client *next;
 	cap_id program;
+	u32 rights; // what they're allowed to do (AUTH_RIGHT_*)
 };
-static struct setter *setters = NULL;
+static struct client *clients = NULL;
 
 // auth says that a program can talk to us
 static void client_add(const auth_service_cap *asc){
-	if((asc->rights & AUTH_RIGHT_NETWORK) == 0){
-		return; // (it can do the rest, which anyone can)
+	if(asc->user == 0){
+		return; // (it's part of the system)
 	}
-	struct setter *s = malloc(sizeof(struct setter));
-	if(s != NULL){
-		*s = (struct setter){ setters, asc->cap };
-		setters = s;
+	struct client *c = malloc(sizeof(struct client));
+	if(c == NULL){
+		printf("NET: no memory for a program\n");
+		cap_destroy(asc->cap); // (or we wouldn't know that it isn't a driver)
+		return;
 	}
+	*c = (struct client){ clients, asc->cap, asc->rights };
+	clients = c;
+}
+
+// NULL: it isn't a user's
+static const struct client *client_find(cap_id program){
+	const struct client *c = clients;
+	while(c != NULL && c->program.id != program.id){
+		c = c->next;
+	}
+	return c;
 }
 
 static bool is_setter(cap_id program){
-	const struct setter *s = setters;
-	while(s != NULL && s->program.id != program.id){
-		s = s->next;
-	}
-	return s != NULL;
+	const struct client *c = client_find(program);
+	return c != NULL && (c->rights & AUTH_RIGHT_NETWORK) != 0;
 }
 
-static void setter_gone(cap_id program){
-	for(struct setter **s = &setters; *s != NULL; s = &(*s)->next){
-		if((*s)->program.id == program.id){
-			struct setter *gone = *s;
-			*s = gone->next;
+static void client_gone(cap_id program){
+	for(struct client **c = &clients; *c != NULL; c = &(*c)->next){
+		if((*c)->program.id == program.id){
+			struct client *gone = *c;
+			*c = gone->next;
 			free(gone);
 			return;
 		}
@@ -80,6 +90,10 @@ static void setter_gone(cap_id program){
 }
 
 static void handle_message(cap_id from, const union packet *p, size_t size, cap_id cap){
+	if((p->header.type == NET_IDENT_DEVICE || p->header.type == NET_PACKET_RECV) && client_find(from) != NULL){
+		printf("NET: a program says it's a driver\n"); // (it would see what everyone sends)
+		return;
+	}
 	if(from.id == devmgr_get_cap().id){
 		if(size == sizeof(p->found) && p->header.type == DEVMGR_ENGINE_FIND_CLASS && cap.id != 0){
 			// The driver knows, and will say what it has. There could be more
@@ -187,7 +201,7 @@ int main(void){
 			if(from.id != CAP_ALL){
 				pthread_mutex_lock(&net_lock);
 				device_driver_gone(from);
-				setter_gone(from);
+				client_gone(from);
 				ports_program_gone(from);
 				pings_program_gone(from);
 				sockets_program_gone(from);
