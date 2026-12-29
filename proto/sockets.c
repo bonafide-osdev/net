@@ -1,7 +1,7 @@
 //              ---- sockets.c ----
 // this source code (making up part of the NET engine)
-// is copyright 2008 ScottNZ LTD, ALL RIGHTS RESERVED
-// this code is covered by the BGL (BFOS Global License)
+// is copyright 2026 Scott Parlane
+// SPDX-License-Identifier: GPL-3.0-only
 
 // Programs' TCP connections (see net/tcp.h). Each has a cap of its own, and is closed when
 // the other end of that has gone

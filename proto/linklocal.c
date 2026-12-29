@@ -1,7 +1,7 @@
 //              ---- linklocal.c ----
 // this source code (making up part of the NET engine)
-// is copyright 2008 ScottNZ LTD, ALL RIGHTS RESERVED
-// this code is covered by the BGL (BFOS Global License)
+// is copyright 2026 Scott Parlane
+// SPDX-License-Identifier: GPL-3.0-only
 
 // An address for when there's no DHCP server (RFC 3927): it's any 169.254.x.y that nobody else has.
 // We still look for a server, and what one gives us is used instead
